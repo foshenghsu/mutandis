@@ -1,0 +1,255 @@
+"""Rendering an assessment as markdown.
+
+The report is ordered the way a bench scientist reads: what was asked, what is
+known for certain, what is inferred, and then explicitly what could not be
+assessed. The last section is not an apology. It is the part that stops the report
+being used as though it answered more than it did.
+
+Nothing here computes anything. Every number in the output came from
+:mod:`mutscope.assess`, which in turn got it from a retrieved record, a published
+constant or model coordinates.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from mutscope import __version__, codon
+from mutscope.assess import Assessment
+from mutscope.evidence import Tier, describe_tier
+from mutscope.sources import citation_for
+
+__all__ = ["render"]
+
+_AXIS_TITLES = {
+    "function": "1. Effect on function",
+    "structure": "2. Structural effect",
+    "interactions": "3. Effect on protein-protein interactions",
+    "ptm": "4. Effect on post-translational modification",
+}
+
+_TIER_BADGE = {
+    Tier.DIRECT: "measured for this substitution",
+    Tier.OBSERVED: "observed in a population",
+    Tier.EXPERIMENTAL: "experimental, this protein",
+    Tier.STRUCTURAL: "from structure",
+    Tier.INFERRED: "inferred",
+    Tier.PREDICTED: "rule or model only",
+    Tier.NONE: "no evidence",
+}
+
+
+def render(a: Assessment) -> str:
+    out: list[str] = []
+    w = out.append
+    p, sub = a.protein, a.substitution
+
+    name = f"{p.gene} " if p.gene else ""
+    w(f"# {name}{sub} - {p.protein_name}")
+    w("")
+    w(f"**{p.organism}** | UniProt [{p.accession}]"
+      f"(https://www.uniprot.org/uniprotkb/{p.accession}) ({p.entry_name})"
+      + (f" | EC {', '.join(p.ec_numbers)}" if p.ec_numbers else ""))
+    w("")
+    w(f"`{sub.hgvs()}` - {sub.wt}{sub.pos} to {sub.mt} in a "
+      f"{len(p.sequence)}-residue chain.")
+    w("")
+
+    if sub.wt_from_sequence:
+        w("> **The wild-type residue was taken from the sequence, not supplied.** "
+          "Nothing checked that your numbering matches this entry's. If the position "
+          "came from a construct or a paper, state the wild-type residue so it can "
+          "be verified.")
+        w("")
+
+    w(_headline(a))
+    w("")
+
+    w("## What this rests on")
+    w("")
+    w(_evidence_table(a))
+    w("")
+
+    for key in ("function", "structure", "interactions", "ptm"):
+        axis = a.axes.get(key)
+        if axis is None:
+            continue
+        w(f"## {_AXIS_TITLES[key]}")
+        w("")
+        if not axis.is_reportable:
+            w("**Not assessed.** There was no evidence to work from.")
+            w("")
+            for caveat in axis.caveats:
+                w(f"- {caveat}")
+            w("")
+            continue
+        w(f"**Evidence tier: {axis.tier.value}** - {describe_tier(axis.tier)}.")
+        w("")
+        for reason in axis.reasons:
+            w(f"- {reason}")
+        w("")
+        if axis.caveats:
+            w("Read with:")
+            w("")
+            for caveat in axis.caveats:
+                w(f"- {caveat}")
+            w("")
+
+    w("## Chemistry of the substitution")
+    w("")
+    if a.chemistry_notes:
+        for note in a.chemistry_notes:
+            w(f"- {note}")
+    else:
+        w("- Nothing notable: the two residues are chemically similar in volume, "
+          "charge and hydropathy.")
+    w("")
+    w("These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle "
+      "hydropathy), not predictions. They describe the swap, and on their own they "
+      "say nothing about whether this protein tolerates it.")
+    w("")
+
+    if a.structure is not None:
+        st = a.structure
+        w("## Structural context")
+        w("")
+        w(f"- Model: {st.source_line()}")
+        w(f"- pLDDT at position {sub.pos}: **{st.plddt:.1f}** "
+          f"({'usable' if st.model_is_reliable else 'below the 70 cut-off'})")
+        if st.burial:
+            w(f"- Burial: **{st.burial}** ({st.neighbours} heavy-atom neighbours "
+              "within 8 A of the side chain)")
+        if st.secondary_structure:
+            w(f"- UniProt secondary structure here: {st.secondary_structure}")
+        if st.at_annotated_site is not None:
+            w(f"- This position **is** an annotated functional site: "
+              f"{st.at_annotated_site.label()}")
+        if st.nearest_site:
+            feature, distance = st.nearest_site
+            label = "Next nearest" if st.at_annotated_site else "Nearest"
+            w(f"- {label} annotated functional site: **{distance:.1f} A** to "
+              f"{feature.label()}")
+        elif st.at_annotated_site is None:
+            w("- No annotated catalytic or ligand-binding residue to measure against "
+              "in this entry.")
+        w("")
+        w("Distances are between nearest heavy atoms, not alpha carbons, so a long "
+          "side chain reaching into a site is counted as close. Burial is a "
+          "neighbour count, which is a coarse stand-in for a real "
+          "solvent-accessibility calculation.")
+        w("")
+    elif a.structure_note:
+        w("## Structural context")
+        w("")
+        w(f"Not available: {a.structure_note}")
+        w("")
+
+    w("## Building it")
+    w("")
+    target = codon.codons_for(sub.mt)
+    if target:
+        w(f"Codons for {sub.mt}: {', '.join(f'`{c}`' for c in target)}.")
+        w("")
+        w("Which one to use depends on your **expression host**, not on this "
+          "protein's own organism. Pick it from the host's usage table (CoCoPUTs). "
+          "Kazusa is still the most-cited source and has been frozen since GenBank "
+          "release 160.0 of 15 June 2007, so do not take frequencies from it.")
+    else:
+        w(f"No codon assignment for {sub.mt!r}.")
+    w("")
+    if sub.is_synonymous:
+        w("This substitution does not change the protein, so the question is "
+          "entirely about the DNA: splicing, mRNA secondary structure and "
+          "translation speed. This tool does not predict any of those, and the "
+          "published work does not support a per-variant number for them.")
+        w("")
+
+    w("## Not assessed")
+    w("")
+    for line in _not_assessed(a):
+        w(f"- {line}")
+    w("")
+
+    w("## Sources")
+    w("")
+    for cite in citation_for(a.sources):
+        w(f"- {cite}")
+    w("")
+    w("## Reproducibility")
+    w("")
+    w(f"- Sequence pinned as `{a.canonical_key}` (accession, sequence version, "
+      "CRC64 checksum). A report generated against a different sequence version is "
+      "not comparable with this one.")
+    w(f"- mutscope {__version__}, generated "
+      f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}.")
+    w("- Data licences differ from this tool's licence. See NOTICE.md.")
+    w("")
+    return "\n".join(out)
+
+
+def _headline(a: Assessment) -> str:
+    func = a.axes.get("function")
+    if func is None or not func.is_reportable:
+        return ("**No position-specific evidence was found.** The report below says "
+                "what little can be said from chemistry and geometry. Treat it as a "
+                "starting point for a literature search, not as an answer.")
+    if func.tier is Tier.DIRECT:
+        return ("**This substitution has been made and measured.** The result is in "
+                "section 1. Everything else in this report is secondary to it.")
+    if func.tier is Tier.OBSERVED:
+        return ("**This exact substitution is recorded in people.** That is strong "
+                "evidence the residue matters and no evidence about how. Section 1 "
+                "gives the curator's own words; the mechanism is still open.")
+    if func.tier in (Tier.EXPERIMENTAL, Tier.STRUCTURAL):
+        return ("**The position is experimentally characterised, but this exact "
+                "substitution is not.** Section 1 says what is known about the "
+                "position; the step from there to this replacement is inference.")
+    return ("**Nothing has been measured here.** What follows is annotation, "
+            "published chemical constants and model geometry. No part of it is a "
+            "substitute for making the mutant.")
+
+
+def _evidence_table(a: Assessment) -> str:
+    rows = ["| Question | Evidence tier | Basis |", "|---|---|---|"]
+    for key in ("function", "structure", "interactions", "ptm"):
+        axis = a.axes.get(key)
+        if axis is None:
+            continue
+        label = _AXIS_TITLES[key].split(". ", 1)[1]
+        badge = _TIER_BADGE[axis.tier]
+        basis = (
+            axis.reasons[0][:110].rstrip() + ("..." if len(axis.reasons[0]) > 110 else "")
+            if axis.reasons else "declined"
+        )
+        rows.append(f"| {label} | {badge} | {basis} |")
+    rows.append("")
+    rows.append("There is no single overall score, and that is deliberate. The four "
+                "rows rest on different evidence, and one number over them would let "
+                "a well-supported structural call carry an unsupported claim about "
+                "interactions.")
+    return "\n".join(rows)
+
+
+def _not_assessed(a: Assessment) -> list[str]:
+    lines = [
+        "**Stability in kcal/mol.** No ddG is reported. That number belongs to "
+        "ThermoMPNN or FoldX, and inventing one would be worse than omitting it.",
+        "**Evolutionary constraint.** No conservation score or deep-mutational-scan "
+        "estimate is computed, so a position that is invariant across homologues is "
+        "not flagged as such here.",
+        "**Pathogenicity.** No clinical interpretation is offered. For human "
+        "variants use ClinVar and a calibrated predictor; ProtVar already assembles "
+        "both.",
+        "**Interface energetics.** Whether a residue sits in a protein-protein "
+        "interface needs co-complex structures, which this version does not retrieve.",
+        "**Splicing and mRNA effects.** Not modelled, including for synonymous changes.",
+        "**The literature.** No publication search was run. UniProt's mutagenesis "
+        "records are a shortcut that exists for some proteins and not others: in a "
+        "thirteen-protein test, four had none at all, so their absence here means "
+        "nothing.",
+    ]
+    if a.structure is None:
+        lines.append(
+            "**All structural geometry**, because no model was available for this entry."
+        )
+    return lines

@@ -1,0 +1,577 @@
+"""Assembling an assessment from retrieved evidence.
+
+This module answers four questions about one substitution, and it answers each one
+separately, because the evidence behind them is of different quality and merging
+them would hide that:
+
+1. Does it change function, and in which direction?
+2. What is the structural effect: disrupting, silencing, or neutral?
+3. Does it affect protein-protein interactions?
+4. Does it affect post-translational modification?
+
+Two rules govern the whole module. First, every statement carries the tier of the
+best evidence behind it, and an axis with no evidence is declined rather than
+filled. Second, nothing here produces a number that an established predictor should
+produce: there is no invented pathogenicity score and no invented ddG. What it does
+produce is retrieved evidence, published constants, and geometry computed from
+coordinates, each of which can be checked by hand.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from mutscope import chemistry
+from mutscope.evidence import AxisConfidence, Tier
+from mutscope.net import Fetcher, NotFound
+from mutscope.notation import Substitution
+from mutscope.structure import Model, fetch_alphafold
+from mutscope.uniprot import (
+    FUNCTIONAL_TYPES,
+    REGION_TYPES,
+    STRUCTURAL_TYPES,
+    Feature,
+    Mutagenesis,
+    Protein,
+    Variant,
+)
+
+__all__ = ["Assessment", "StructuralContext", "assess"]
+
+#: Secondary-structure elements where a proline is badly tolerated, because the
+#: backbone amide it lacks is hydrogen-bonded in both.
+_REGULAR_SS = ("Beta strand", "Helix")
+
+#: Within this distance of an annotated catalytic or ligand-binding residue, a
+#: substitution is treated as plausibly affecting the site. 5 A is roughly a
+#: first-shell contact; 8 A reaches the second shell.
+_FIRST_SHELL = 5.0
+_SECOND_SHELL = 8.0
+
+
+@dataclass(slots=True)
+class StructuralContext:
+    """What the model says about the mutated position."""
+
+    model: Model
+    plddt: float
+    burial: str | None
+    neighbours: int | None
+    nearest_site: tuple[Feature, float] | None
+    secondary_structure: str | None
+    #: Set when the mutated position is itself an annotated functional site. Kept
+    #: separate from ``nearest_site`` because "0 A from the site" is a nonsense
+    #: reading of "is the site".
+    at_annotated_site: Feature | None = None
+
+    def source_line(self) -> str:
+        """One line naming the model and how good it is overall."""
+        return (
+            f"{self.model.source}, mean pLDDT {self.model.mean_plddt:.1f} "
+            f"over {len(self.model.residues)} residues ({self.model.url})"
+        )
+
+    @property
+    def model_is_reliable(self) -> bool:
+        """pLDDT 70 is the usual threshold below which local geometry is not usable."""
+        return self.plddt >= 70.0
+
+
+@dataclass(slots=True)
+class Assessment:
+    protein: Protein
+    substitution: Substitution
+    canonical_key: str
+    chemistry_notes: list[str] = field(default_factory=list)
+    features_at: list[Feature] = field(default_factory=list)
+    regions: list[Feature] = field(default_factory=list)
+    direct: list[Mutagenesis] = field(default_factory=list)
+    conditional: list[Mutagenesis] = field(default_factory=list)
+    same_position: list[Mutagenesis] = field(default_factory=list)
+    variant_here: list[Variant] = field(default_factory=list)
+    variants_nearby: list[Variant] = field(default_factory=list)
+    structure: StructuralContext | None = None
+    structure_note: str = ""
+    axes: dict[str, AxisConfidence] = field(default_factory=dict)
+    sources: set[str] = field(default_factory=set)
+
+    @property
+    def declined(self) -> list[AxisConfidence]:
+        return [a for a in self.axes.values() if not a.is_reportable]
+
+    @property
+    def reportable(self) -> list[AxisConfidence]:
+        return [a for a in self.axes.values() if a.is_reportable]
+
+
+def assess(
+    protein: Protein,
+    sub: Substitution,
+    fetcher: Fetcher,
+    use_structure: bool = True,
+) -> Assessment:
+    """Build an assessment. Retrieval failures degrade an axis, never the whole run."""
+    result = Assessment(
+        protein=protein,
+        substitution=sub,
+        canonical_key=protein.canonical_key,
+        chemistry_notes=chemistry.describe_substitution(sub.wt, sub.mt),
+        sources=set(fetcher.used),
+    )
+
+    result.features_at = protein.at(sub.pos, FUNCTIONAL_TYPES)
+    result.regions = [
+        f for f in protein.at(sub.pos, REGION_TYPES + STRUCTURAL_TYPES)
+    ]
+
+    for record in protein.mutagenesis_at(sub.pos):
+        if record.matches(sub.pos, sub.mt):
+            (result.conditional if record.is_conditional else result.direct).append(record)
+        else:
+            result.same_position.append(record)
+
+    for variant in protein.variants_at(sub.pos):
+        if variant.matches(sub.pos, sub.mt):
+            result.variant_here.append(variant)
+        else:
+            result.variants_nearby.append(variant)
+
+    if not use_structure:
+        result.structure_note = (
+            "skipped at your request (--no-structure). Burial, geometry and "
+            "distance to functional sites were not computed"
+        )
+    if use_structure:
+        try:
+            result.structure = _structural_context(protein, sub, fetcher)
+        except NotFound as exc:
+            result.structure_note = str(exc)
+        except Exception as exc:  # retrieval problems must not lose the rest
+            result.structure_note = f"structure could not be retrieved: {exc}"
+
+    result.axes["function"] = _function_axis(result)
+    result.axes["structure"] = _structure_axis(result)
+    result.axes["interactions"] = _interaction_axis(result)
+    result.axes["ptm"] = _ptm_axis(result)
+    result.sources = set(fetcher.used)
+    return result
+
+
+def _structural_context(
+    protein: Protein, sub: Substitution, fetcher: Fetcher
+) -> StructuralContext:
+    model = fetch_alphafold(protein.accession, fetcher)
+    residue = model.get(sub.pos)
+    if residue is None:
+        raise NotFound(
+            f"the AlphaFold model does not cover position {sub.pos}"
+        )
+
+    sites = protein.functional_sites()
+    here = next((f for f in sites if f.start == sub.pos), None)
+    nearest: tuple[Feature, float] | None = None
+    if sites:
+        found = model.nearest(sub.pos, [f.start for f in sites])
+        if found is not None:
+            target, distance = found
+            feature = next(f for f in sites if f.start == target)
+            nearest = (feature, distance)
+
+    ss = next((f.type for f in protein.at(sub.pos, STRUCTURAL_TYPES)), None)
+    burial = model.burial(sub.pos)
+
+    return StructuralContext(
+        model=model,
+        plddt=residue.plddt,
+        burial=burial[0] if burial else None,
+        neighbours=burial[1] if burial else None,
+        nearest_site=nearest,
+        secondary_structure=ss,
+        at_annotated_site=here,
+    )
+
+
+def _function_axis(r: Assessment) -> AxisConfidence:
+    """Function: measured evidence first, annotation second, chemistry never alone."""
+    axis = AxisConfidence(axis="function", tier=Tier.NONE)
+    sub = r.substitution
+
+    if r.direct:
+        axis.tier = max((m.tier for m in r.direct), key=lambda t: -t.rank)
+        for m in r.direct:
+            axis.add(
+                f"UniProt records this exact substitution: {m.direction} - "
+                f"\"{m.description}\""
+                + (f" ({', '.join('PMID:' + p for p in m.pubmed)})" if m.pubmed else "")
+            )
+            if not m.has_citation:
+                axis.warn(
+                    "that annotation carries no PubMed citation, so the assay and "
+                    "the magnitude cannot be checked. Graded down accordingly"
+                )
+        axis.warn(
+            "a measured effect is specific to the assay and the construct used. "
+            "Read the source before treating it as the effect in your system"
+        )
+        return axis
+
+    if r.conditional:
+        axis.tier = Tier.INFERRED
+        for m in r.conditional:
+            axis.add(
+                f"UniProt records this substitution only alongside another change: "
+                f"\"{m.description}\". That is evidence about a combined mutant, "
+                "not about this substitution on its own"
+            )
+        axis.warn(
+            "do not read a conditional annotation as the effect of the single "
+            "substitution: the recorded phenotype needed the second change"
+        )
+        return axis
+
+    if r.variant_here:
+        axis.tier = max((v.tier for v in r.variant_here), key=lambda t: -t.rank)
+        for v in r.variant_here:
+            cites = ", ".join(f"PMID:{p}" for p in v.pubmed)
+            axis.add(
+                f"UniProt records this exact substitution as a natural variant: "
+                f"\"{v.description}\""
+                + (f" ({cites})" if cites else " (no citation on the record)")
+            )
+        axis.warn(
+            "a variant record says the change is seen in a population, and often "
+            "that it tracks with a disease. That is a genetic observation, not a "
+            "measured molecular effect: it says the change matters, not how"
+        )
+        if not any(v.pubmed for v in r.variant_here):
+            axis.warn(
+                "no publication is cited on the record, so the observation cannot "
+                "be traced. Graded as inferred"
+            )
+
+    if sub.is_nonsense and axis.tier is Tier.NONE:
+        axis.tier = Tier.INFERRED
+        fraction = sub.pos / len(r.protein.sequence)
+        axis.add(
+            f"a stop at {sub.pos} truncates {len(r.protein.sequence) - sub.pos} of "
+            f"{len(r.protein.sequence)} residues ({fraction:.0%} through the chain)"
+        )
+        axis.warn(
+            "truncation is usually loss of function, but the transcript may also be "
+            "degraded by nonsense-mediated decay, which this tool does not model"
+        )
+        return axis
+
+    if sub.is_synonymous:
+        axis.tier = Tier.INFERRED
+        axis.add("no change at the protein level")
+        axis.warn(
+            "a synonymous protein change is not necessarily a silent DNA change: "
+            "splicing, mRNA structure and codon usage can all be affected. See the "
+            "construct section"
+        )
+        return axis
+
+    catalytic = [f for f in r.features_at if f.type == "Active site"]
+    binding = [f for f in r.features_at if f.type == "Binding site"]
+
+    if catalytic:
+        axis.tier = max((f.tier for f in catalytic), key=lambda t: -t.rank)
+        for f in catalytic:
+            axis.add(f"the position is an annotated catalytic residue: {f.label()}")
+        axis.warn(
+            "substituting an annotated catalytic residue almost always removes "
+            "activity, which makes this a reliable way to disrupt function and a "
+            "poor way to modulate it"
+        )
+    elif binding:
+        axis.tier = max((f.tier for f in binding), key=lambda t: -t.rank)
+        for f in binding:
+            axis.add(f"the position contacts a ligand: {f.label()}")
+
+    if r.variants_nearby and axis.tier.rank > Tier.INFERRED.rank:
+        axis.tier = Tier.INFERRED
+        shown = ", ".join(v.label() for v in r.variants_nearby[:3])
+        axis.add(
+            f"other substitutions at this position occur as natural variants: {shown}"
+            + (f" (and {len(r.variants_nearby) - 3} more)"
+               if len(r.variants_nearby) > 3 else "")
+        )
+
+    if r.same_position:
+        if axis.tier.rank > Tier.EXPERIMENTAL.rank:
+            axis.tier = Tier.EXPERIMENTAL
+        shown = ", ".join(m.label() for m in r.same_position[:4])
+        axis.add(
+            f"other substitutions at this position have been measured: {shown}"
+            + (f" (and {len(r.same_position) - 4} more)" if len(r.same_position) > 4 else "")
+        )
+        axis.warn(
+            "evidence that the position matters is not evidence that this "
+            "particular replacement behaves like the one that was measured"
+        )
+
+    if st := r.structure:
+        if st.at_annotated_site is None and st.nearest_site and st.nearest_site[1] <= _SECOND_SHELL:
+            feature, distance = st.nearest_site
+            if axis.tier is Tier.NONE:
+                axis.tier = Tier.PREDICTED
+            shell = "first" if distance <= _FIRST_SHELL else "second"
+            axis.add(
+                f"the side chain comes within {distance:.1f} A of {feature.label()}, "
+                f"putting it in the {shell} shell of that site"
+            )
+            if not st.model_is_reliable:
+                axis.warn(
+                    f"that distance comes from a model region with pLDDT "
+                    f"{st.plddt:.0f}, below the usual 70 cut-off, so treat the "
+                    "geometry as indicative only"
+                )
+
+    if axis.tier is Tier.NONE and r.regions:
+        axis.tier = Tier.PREDICTED
+        axis.add(
+            "no evidence specific to this position. It falls in "
+            + "; ".join(f.label() for f in r.regions[:3])
+        )
+        axis.warn(
+            "a domain assignment says where the residue is, not whether changing "
+            "it matters. This is the weakest kind of support in the report"
+        )
+
+    return axis
+
+
+def _structure_axis(r: Assessment) -> AxisConfidence:
+    """Structure: disrupting, silencing or neutral, from explicit rules.
+
+    The three-way call is made from stated rules over measured constants and model
+    geometry, and each rule that fired is shown. It is not a stability prediction:
+    a ddG belongs to ThermoMPNN or FoldX, and until one of those is wired in the
+    tool says so rather than implying a number.
+    """
+    axis = AxisConfidence(axis="structure", tier=Tier.NONE)
+    sub = r.substitution
+    st = r.structure
+
+    if sub.is_synonymous:
+        axis.tier = Tier.INFERRED
+        axis.add("no residue change, so no direct structural effect")
+        return axis
+
+    if sub.is_nonsense:
+        axis.tier = Tier.INFERRED
+        axis.add("truncation removes all downstream structure; fold disrupting by construction")
+        return axis
+
+    disrupting: list[str] = []
+    neutralish: list[str] = []
+
+    if disulfide := [f for f in r.features_at if f.type == "Disulfide bond"]:
+        disrupting.append(
+            "removes a cysteine in an annotated disulfide: " + disulfide[0].label()
+        )
+        if axis.tier.rank > disulfide[0].tier.rank:
+            axis.tier = disulfide[0].tier
+
+    if st is None:
+        axis.warn(
+            r.structure_note
+            or "no structural model was available, so burial, geometry and distance "
+            "to functional sites could not be computed"
+        )
+        if not disrupting:
+            # Secondary structure from UniProt still allows the proline rule.
+            if sub.mt == "P" and (ss := next(
+                (f.type for f in r.regions if f.type in _REGULAR_SS), None
+            )):
+                disrupting.append(
+                    f"introduces a proline into an annotated {ss.lower()}, where the "
+                    "backbone amide it lacks is hydrogen-bonded"
+                )
+                axis.tier = Tier.STRUCTURAL
+    else:
+        if not st.model_is_reliable:
+            axis.warn(
+                f"pLDDT at this position is {st.plddt:.0f}. Below 70 the local "
+                "geometry is not reliable, and the region may be genuinely "
+                "disordered, in which case substitutions here are often tolerated"
+            )
+            axis.tier = Tier.PREDICTED
+            neutralish.append(
+                "the position sits in a low-confidence, probably flexible region"
+            )
+        else:
+            axis.tier = Tier.PREDICTED
+
+        if st.secondary_structure in _REGULAR_SS and sub.mt == "P":
+            disrupting.append(
+                f"introduces a proline into a {st.secondary_structure.lower()}"
+            )
+            axis.tier = Tier.STRUCTURAL
+
+        if st.burial == "buried":
+            if chemistry.CHARGE.get(sub.mt, 0) != 0 and chemistry.CHARGE.get(sub.wt, 0) == 0:
+                disrupting.append(
+                    f"buries a formal charge: the position has {st.neighbours} heavy-atom "
+                    "neighbours within 8 A, and a charged side chain there must pay a "
+                    "desolvation penalty"
+                )
+            delta = chemistry.VOLUME.get(sub.mt, 0) - chemistry.VOLUME.get(sub.wt, 0)
+            if delta >= 40:
+                disrupting.append(
+                    f"adds {delta:.0f} A3 of side-chain volume at a buried position, "
+                    "where there may be no room for it"
+                )
+            elif delta <= -40:
+                disrupting.append(
+                    f"removes {abs(delta):.0f} A3 from a buried position, which tends "
+                    "to leave a cavity and destabilise the fold"
+                )
+        elif st.burial == "exposed":
+            neutralish.append(
+                f"the position is solvent-exposed ({st.neighbours} neighbours within "
+                "8 A), where most substitutions are structurally tolerated"
+            )
+
+    for reason in disrupting:
+        axis.add(reason)
+    if not disrupting:
+        for reason in neutralish:
+            axis.add(reason)
+
+    if axis.tier is not Tier.NONE:
+        verdict = (
+            "disrupting" if disrupting
+            else "probably neutral for the fold" if neutralish
+            else "no rule fired either way"
+        )
+        axis.reasons.insert(0, f"Structural call: {verdict}.")
+        axis.warn(
+            "this is a rule-based call over published constants and model geometry, "
+            "not a stability prediction. A ddG in kcal/mol needs ThermoMPNN or "
+            "FoldX, which this version does not run"
+        )
+
+    return axis
+
+
+def _interaction_axis(r: Assessment) -> AxisConfidence:
+    """Interactions: honest about the gap between an interactome and an interface.
+
+    Knowing a protein has partners says nothing about whether this residue is in the
+    interface with any of them. Without a co-complex structure the tool cannot tell,
+    so it says what it knows and declines what it does not.
+    """
+    axis = AxisConfidence(axis="interactions", tier=Tier.NONE)
+
+    # Both record types answer this question, so annotate the join explicitly
+    # rather than letting it widen to object.
+    statements: list[Mutagenesis | Variant] = [*r.direct, *r.variant_here]
+    spoken = [rec for rec in statements if rec.mentions_interaction]
+    for rec in spoken:
+        axis.tier = rec.tier if axis.tier is Tier.NONE else min(
+            (axis.tier, rec.tier), key=lambda t: t.rank
+        )
+        axis.add(
+            "the record for this exact substitution names an interaction effect: "
+            f"\"{rec.description}\""
+        )
+    if spoken:
+        axis.warn(
+            "that is a measured effect on the named partner only. It says nothing "
+            "about the protein's other partners, and no interface geometry was "
+            "computed to check whether the residue contacts them"
+        )
+
+    interface_like = [
+        f for f in r.features_at
+        if f.type in ("Site", "Cross-link")
+        or "interact" in f.description.lower()
+        or "interface" in f.description.lower()
+    ]
+    binding_protein = [
+        f for f in r.features_at
+        if f.type == "Binding site" and not f.ligand
+    ]
+
+    for f in interface_like + binding_protein:
+        axis.tier = f.tier if axis.tier is Tier.NONE else axis.tier
+        axis.add(f"an annotation at this position mentions a partner: {f.label()}")
+
+    if axis.tier is Tier.NONE:
+        axis.warn(
+            "no annotation at this position refers to a protein partner, and this "
+            "version does not retrieve co-complex structures, so whether the "
+            "residue lies in an interface is unknown. An interactome lookup would "
+            "list partners without answering that question, so it is not shown"
+        )
+    elif not spoken:
+        axis.warn(
+            "an interface annotation says the residue participates in a contact; "
+            "the energetic cost of changing it needs SKEMPI-calibrated prediction, "
+            "which this version does not run"
+        )
+
+    return axis
+
+
+def _ptm_axis(r: Assessment) -> AxisConfidence:
+    """Post-translational modification: the one axis where a clean negative exists."""
+    axis = AxisConfidence(axis="ptm", tier=Tier.NONE)
+    sub = r.substitution
+
+    modified = [
+        f for f in r.features_at
+        if f.type in ("Modified residue", "Glycosylation", "Lipidation", "Cross-link")
+    ]
+
+    for f in modified:
+        axis.tier = f.tier if axis.tier is Tier.NONE else min(
+            (axis.tier, f.tier), key=lambda t: t.rank
+        )
+        axis.add(f"the position carries an annotated modification: {f.label()}")
+        if sub.mt != sub.wt:
+            axis.add(
+                f"replacing {sub.wt} with {sub.mt} removes the modifiable side chain, "
+                "so the modification cannot occur"
+            )
+
+    established = [
+        f for f in r.features_at if f.type in ("Active site", "Binding site")
+    ]
+    if not modified and established:
+        axis.warn(
+            "this position has an established role as "
+            f"{established[0].type.lower()} {established[0].start}, and UniProt "
+            "records no modification on it. Listing the modifications its residue "
+            "type can carry in general would be noise, so nothing is reported here"
+        )
+        return axis
+
+    if not modified and sub.wt in chemistry.MODIFIABLE and not sub.is_synonymous:
+        types = ", ".join(chemistry.MODIFIABLE[sub.wt])
+        axis.tier = Tier.PREDICTED
+        axis.add(
+            f"{sub.wt} can carry {types}, but UniProt records no modification at "
+            f"position {sub.pos} in this protein"
+        )
+        axis.warn(
+            "absence of an annotation is weak evidence: UniProt records modifications "
+            "that have been observed, and coverage is patchy. A site-level predictor "
+            "would be needed to say more, and none is run here"
+        )
+
+    if not axis.reasons and sub.mt in chemistry.MODIFIABLE and not sub.is_synonymous:
+        axis.tier = Tier.PREDICTED
+        axis.add(
+            f"the substitution introduces {sub.mt}, which can carry "
+            f"{', '.join(chemistry.MODIFIABLE[sub.mt])}. Whether it actually becomes "
+            "modified depends on the surrounding motif and the enzymes present"
+        )
+        axis.warn(
+            "a new modifiable residue is a hypothesis, not a finding. Treat it as "
+            "something to check, not something the tool has established"
+        )
+
+    return axis

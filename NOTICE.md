@@ -1,0 +1,84 @@
+# Data sources, licences and eligibility
+
+`mutscope`'s own code is MIT (see `LICENSE`). **The data it retrieves is not.** The MIT grant on
+this code says nothing about the terms attached to the data sources below, and those terms follow
+the data rather than the code. If you run this tool, you are the licensee of whatever it fetches.
+
+This file is the authoritative list. It is kept in step with `src/mutscope/sources.py`, which
+carries the same terms in machine-readable form and prints them before first use of any
+restricted source.
+
+Licence facts below were read from the live pages on 2 December 2026; see `SCOPING.md` section 8
+for the full analysis and the quoted terms. Licences change — re-check before relying on any of
+them.
+
+## Default sources: open for any use, commercial included
+
+The tool is designed to be fully useful with nothing but these. No flag is needed.
+
+| Source | Licence | Notes |
+|---|---|---|
+| UniProtKB | CC BY 4.0 | Sequence, features, evidence codes. The spine of the tool |
+| RCSB PDB | CC0 1.0 | Archive data and programmatic APIs alike |
+| AlphaFold DB | CC BY 4.0 | Explicitly "available for academic and commercial use" |
+| IntAct | CC BY 4.0 (data), Apache 2.0 (software) | Curated molecular interactions |
+| BioGRID | MIT | "100% freely available to both academic and commercial users" |
+| STRING | CC BY 4.0 | Access terms explicitly permit RAG, MCP servers and model training |
+| M-CSA | CC BY 4.0 | Curated catalytic residues and mechanisms |
+| ThermoMPNN | MIT | ddG prediction, local inference |
+| ClinVar | US Government, no fee; attribution requested | Human germline assertions |
+| gnomAD | CC0 (primary data) | **Not** its SpliceAI annotations — see below |
+| Europe PMC | Per-article; see restrictions below | Literature retrieval |
+| CoCoPUTs (FDA HIVE) | Not stated on the resource | Likely US public domain; unverified. Codon usage tables |
+
+## Restricted sources: opt-in, off by default
+
+Each requires an explicit flag. The tool prints the terms the first time you enable one. **All of
+these are free for non-commercial research use and none is free for commercial use** without a
+separate licence, so enabling them asserts that you are eligible.
+
+| Source | Flag | Licence | Who qualifies |
+|---|---|---|---|
+| CADD | `--enable-cadd` | Free for "all non-commercial applications" | Non-commercial use; commercial needs a UW CoMotion licence |
+| REVEL | `--enable-revel` | "freely available for non-commercial use" | As above; commercial by contact |
+| PolyPhen-2 | `--enable-polyphen2` | "free for academic instruction and research use only" | Academic/research; commercial licence sold separately |
+| dbNSFP 'a' branch | `--enable-dbnsfp` | Academic branch; bundles 46 predictors | Academic use. The branch is a convenience, **not** a licence grant — component terms still bind you |
+| SpliceAI | `--enable-spliceai` | Models CC BY-NC 4.0 "for academic and non-commercial use"; precomputed annotations "free for academic and not-for-profit use"; code PolyForm Strict 1.0.0 | Academic/non-profit. Repository archived 20 April 2026 |
+| PROSITE | `--enable-prosite` | CC BY-NC-ND 4.0; "No license fee is charged to academic users" | Academic. **Unresolved:** the ND label forbids derivatives while the page says there is no restriction on academic reuse. Ask SIB before redistributing derived pattern files |
+| ELM | `--enable-elm` | Non-commercial; download **and distribution** permitted | Non-commercial. The only restricted source whose terms permit redistribution, so the only one that may be vendored |
+
+## Excluded sources, and why
+
+These are not integrated and will not be. Research use does not clear either of them.
+
+- **PhosphoSitePlus.** Its terms (effective July 2026) withhold any right "to download any Data or
+  other content from the Site", with no commercial qualifier, absent "a separate written agreement"
+  with Cell Signaling Technology. No academic download route was found. PTM sites come from
+  UniProt `MOD_RES` instead, with ELM for motifs.
+- **COSMIC.** Two independent blocks. Academic Use requires an organisation whose primary purpose
+  is charitable, educational or scientific, so research at a for-profit company is commercial with
+  no product condition. And regardless of eligibility, clause 4.6 binds every licensee: "Licensee
+  must not use data from COSMIC to train any Artificial Intelligence models without express
+  written consent." Redistribution is separately barred. Somatic data comes from cBioPortal/TCGA
+  open data instead.
+
+## Standing rules
+
+1. **Restricted data is used for retrieval only, never for training or fine-tuning any model.**
+   Everything else here is reversible by swapping a dependency; a trained model is not.
+2. **Nothing is vendored into this repository except ELM**, whose terms permit redistribution.
+   Every other source is fetched at runtime under your own registration, so the licence burden sits
+   with the person who accepted the terms.
+3. **Europe PMC** permits automated retrieval only through its own OAI, REST, SOAP and bulk
+   services, and only over the open-access subset, where per-article licences differ. Bulk
+   downloading from the main site is prohibited on copyright grounds, which research use does not
+   clear. This tool reads abstracts for everything and full text only for the open-access subset.
+4. **Zoogle / Arcadia Science** is not integrated. If it is added later, use the published dataset
+   under its own licence and do not scrape the web portal: Arcadia's site terms grant only
+   "personal, noncommercial use" and restrict building a "similar or competitive" service.
+
+## Attribution
+
+Please cite the sources you actually used. CC0 and public-domain dedications remove the legal
+requirement, not the scientific obligation. `mutscope` prints the citation list for every source
+that contributed to a report.
