@@ -64,6 +64,9 @@ def render(a: Assessment) -> str:
 
     w(_headline(a))
     w("")
+    if a.bottom_line:
+        w(f"**Bottom line.** {a.bottom_line}")
+        w("")
 
     w("## What this rests on")
     w("")
@@ -109,6 +112,37 @@ def render(a: Assessment) -> str:
       "say nothing about whether this protein tolerates it.")
     w("")
 
+    if (c := a.conservation) is not None:
+        w("## Evolutionary constraint")
+        w("")
+        w(f"- Position {c.position} is **{c.label}**: {c.identical} of {c.aligned} "
+          f"homologues carry {c.wild_type} ({c.fraction_identical:.0%})")
+        w(f"- Shannon entropy at this position: **{c.entropy:.2f} bits** "
+          "(0 = every homologue identical, 4.32 = twenty residues equally likely)")
+        w(f"- Cluster: {c.cluster}, {c.cluster_size} members, {c.aligned} aligned "
+          f"here, {c.gaps} gapped, spanning {c.organisms} organisms")
+        if c.mutant_seen:
+            w(f"- **{c.mutant_seen} homologues already carry {c.mutant} here.** The "
+              "family tolerates this residue at this position somewhere in its range")
+        else:
+            w(f"- No homologue carries {c.mutant} at this position")
+        if alts := c.alternatives(5):
+            w("- Seen instead: " + ", ".join(f"{res} in {n}" for res, n in alts))
+        w("")
+        w("Thresholds for the label are a stated convention, not a prediction: "
+          f"invariant at 100%, highly conserved at {int(100 * 0.9)}%, conserved at "
+          f"{int(100 * 0.7)}%, variable below that.")
+        w("")
+        w("This is a star alignment anchored on this protein, not a curated multiple "
+          "alignment, and it reflects which organisms have been sequenced. Treat a "
+          "small or taxonomically narrow cluster with suspicion.")
+        w("")
+    elif a.conservation_note:
+        w("## Evolutionary constraint")
+        w("")
+        w(f"Not available: {a.conservation_note}")
+        w("")
+
     if a.structure is not None:
         st = a.structure
         w("## Structural context")
@@ -146,6 +180,37 @@ def render(a: Assessment) -> str:
 
     w("## Building it")
     w("")
+    if (pr := a.primer) is not None:
+        w(f"Site-directed mutagenesis primers, QuikChange style, "
+          f"{pr.old_codon} to {pr.new_codon} at template base "
+          f"{pr.codon_start + 1}"
+          + (" (coding sequence runs on the reverse strand)" if pr.strand == "-" else "")
+          + ":")
+        w("")
+        w("```")
+        w(f"forward  5'-{pr.forward}-3'")
+        w(f"reverse  5'-{pr.reverse}-3'")
+        w("```")
+        w("")
+        w(f"- Length **{pr.length} nt**, GC **{pr.gc_fraction:.0%}**, "
+          f"Tm **{pr.tm:.1f} C**")
+        w("- Tm is the Stratagene QuikChange formula, which the protocol's 78 C "
+          "guideline is calibrated against. It will not match an oligo vendor's "
+          "nearest-neighbour value.")
+        if pr.warnings:
+            w("")
+            w("Check before ordering:")
+            w("")
+            for warning in pr.warnings:
+                w(f"- {warning}")
+        w("")
+        w("Verify the construct by sequencing. The tool confirmed the template "
+          "encodes this protein at this position, and nothing more.")
+        w("")
+    elif a.primer_note:
+        w(f"No primers: {a.primer_note}")
+        w("")
+
     target = codon.codons_for(sub.mt)
     if target:
         w(f"Codons for {sub.mt}: {', '.join(f'`{c}`' for c in target)}.")
@@ -234,9 +299,9 @@ def _not_assessed(a: Assessment) -> list[str]:
     lines = [
         "**Stability in kcal/mol.** No ddG is reported. That number belongs to "
         "ThermoMPNN or FoldX, and inventing one would be worse than omitting it.",
-        "**Evolutionary constraint.** No conservation score or deep-mutational-scan "
-        "estimate is computed, so a position that is invariant across homologues is "
-        "not flagged as such here.",
+        "**Deep mutational scanning.** No DMS-calibrated fitness estimate is "
+        "computed. Conservation across homologues is reported instead, which is a "
+        "weaker and differently biased signal.",
         "**Pathogenicity.** No clinical interpretation is offered. For human "
         "variants use ClinVar and a calibrated predictor; ProtVar already assembles "
         "both.",

@@ -22,9 +22,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from mutandis import chemistry
+from mutandis.conservation import Conservation
+from mutandis.conservation import compute as compute_conservation
 from mutandis.evidence import AxisConfidence, Tier
 from mutandis.net import Fetcher, NotFound
 from mutandis.notation import Substitution
+from mutandis.primers import (
+    Primer,
+    TemplateError,
+    choose_codon,
+    design,
+    locate_codon,
+)
 from mutandis.structure import Model, fetch_alphafold
 from mutandis.uniprot import (
     FUNCTIONAL_TYPES,
@@ -92,6 +101,15 @@ class Assessment:
     variants_nearby: list[Variant] = field(default_factory=list)
     structure: StructuralContext | None = None
     structure_note: str = ""
+    #: The group of functional sites this residue co-acts with, if any: the key
+    #: is the ligand or site description, the value every residue in the group.
+    site_group: tuple[str, list[Feature]] | None = None
+    #: One sentence naming the most constraining thing found. Not a score.
+    bottom_line: str = ""
+    conservation: Conservation | None = None
+    conservation_note: str = ""
+    primer: Primer | None = None
+    primer_note: str = ""
     axes: dict[str, AxisConfidence] = field(default_factory=dict)
     sources: set[str] = field(default_factory=set)
 
@@ -109,6 +127,8 @@ def assess(
     sub: Substitution,
     fetcher: Fetcher,
     use_structure: bool = True,
+    use_conservation: bool = True,
+    template: str | None = None,
 ) -> Assessment:
     """Build an assessment. Retrieval failures degrade an axis, never the whole run."""
     result = Assessment(
@@ -149,12 +169,161 @@ def assess(
         except Exception as exc:  # retrieval problems must not lose the rest
             result.structure_note = f"structure could not be retrieved: {exc}"
 
+    result.site_group = protein.site_group_for(sub.pos)
+
+    if not use_conservation:
+        result.conservation_note = (
+            "skipped at your request (--no-conservation). Evolutionary constraint "
+            "was not computed"
+        )
+    else:
+        try:
+            found = compute_conservation(
+                protein.accession, protein.sequence, sub.pos, sub.mt, fetcher
+            )
+            if found.is_usable:
+                result.conservation = found
+            else:
+                result.conservation_note = (
+                    f"only {found.aligned} homologues aligned at this position in "
+                    f"{found.cluster}, too few for the frequencies to mean anything. "
+                    "Not reported"
+                )
+        except NotFound as exc:
+            result.conservation_note = str(exc)
+        except Exception as exc:
+            result.conservation_note = f"conservation could not be computed: {exc}"
+
     result.axes["function"] = _function_axis(result)
     result.axes["structure"] = _structure_axis(result)
     result.axes["interactions"] = _interaction_axis(result)
     result.axes["ptm"] = _ptm_axis(result)
+    if template:
+        try:
+            codon_start, strand = locate_codon(template, protein.sequence, sub.pos)
+            new_codon = choose_codon(sub.mt, template)
+            result.primer = design(template, codon_start, new_codon, strand)
+        except TemplateError as exc:
+            result.primer_note = str(exc)
+    else:
+        result.primer_note = (
+            "no template was given. Primers are designed against the DNA actually "
+            "in your tube, not against the native gene, so pass --template with "
+            "your construct's sequence"
+        )
+
+    result.bottom_line = _bottom_line(result)
     result.sources = set(fetcher.used)
     return result
+
+
+def _site_positions(members: list[Feature]) -> str:
+    """The residue numbers in a site group, written the way a paper would."""
+    parts: list[str] = []
+    for f in sorted(members, key=lambda f: f.start):
+        parts.append(str(f.start) if f.is_single_residue else f"{f.start}-{f.end}")
+    return ", ".join(parts)
+
+
+def _bottom_line(r: Assessment) -> str:
+    """The single most constraining thing found, in one sentence.
+
+    This is not a score and not a verdict. It names the strongest piece of
+    evidence and stops, because the reader needs to know which fact to weigh
+    first and the four axes alone do not tell them. Where nothing was found it
+    says so plainly rather than reaching for the weakest available signal.
+    """
+    sub = r.substitution
+
+    if r.direct:
+        record = r.direct[0]
+        return (
+            f"Measured. {record.description.rstrip('.')} "
+            f"({', '.join('PMID:' + p for p in record.pubmed) or 'no citation'})."
+        )
+
+    if r.variant_here:
+        return (
+            "Recorded in people. The record says the residue matters; it does not "
+            "say by what mechanism."
+        )
+
+    if sub.is_nonsense:
+        remaining = len(r.protein.sequence) - sub.pos
+        return f"Truncation. {remaining} residues are lost, including everything downstream."
+
+    if sub.is_synonymous:
+        return "No protein-level change. Any effect would be at the DNA or mRNA level."
+
+    catalytic = [f for f in r.features_at if f.type == "Active site"]
+    if catalytic:
+        return (
+            "Annotated catalytic residue. Substituting one almost always removes "
+            "activity, which makes this a dependable way to inactivate the enzyme "
+            "and a poor way to tune it."
+        )
+
+    if r.site_group is not None:
+        key, members = r.site_group
+        ligand = next((f.ligand for f in members if f.ligand), "") or key
+        if len(members) > 1:
+            return (
+                f"One of {len(members)} residues contacting {ligand} "
+                f"(positions {_site_positions(members)}). Expect loss of binding, "
+                "and read the other members before assuming this one is the "
+                "sensitive one."
+            )
+        return (
+            f"The only annotated residue contacting {ligand} in this entry. "
+            "Expect loss of binding."
+        )
+
+    if r.same_position:
+        record = r.same_position[0]
+        return (
+            f"Not this substitution, but others here were measured to "
+            f"{record.direction}. The position matters; this replacement is untested."
+        )
+
+    if (c := r.conservation) is not None and c.label in ("invariant", "highly conserved"):
+        extra = (
+            f" {c.mutant_seen} homologues already carry {c.mutant}, so the family "
+            "tolerates it somewhere."
+            if c.mutant_seen
+            else f" No homologue carries {c.mutant} here."
+        )
+        return (
+            f"No direct evidence, but the position is {c.label} across "
+            f"{c.aligned} homologues ({c.fraction_identical:.0%} carry "
+            f"{c.wild_type}).{extra}"
+        )
+
+    if (st := r.structure) is not None:
+        if st.burial == "exposed" and not st.model_is_reliable:
+            return (
+                "No position-specific evidence. The residue is solvent-exposed in a "
+                "low-confidence, probably flexible region, where substitutions are "
+                "usually tolerated."
+            )
+        if st.nearest_site is not None and st.nearest_site[1] <= _SECOND_SHELL:
+            feature, distance = st.nearest_site
+            return (
+                f"No position-specific evidence, but the side chain reaches within "
+                f"{distance:.1f} A of {feature.label()}, so it is worth checking "
+                "before assuming it is neutral."
+            )
+
+    if (c := r.conservation) is not None:
+        return (
+            f"No direct evidence. The position is {c.label} across {c.aligned} "
+            f"homologues ({c.fraction_identical:.0%} carry {c.wild_type}), which is "
+            "the only constraint the tool could find."
+        )
+
+    return (
+        "No position-specific evidence was found. Treat this report as the start of "
+        "a literature search, not as an answer."
+    )
 
 
 def _structural_context(
@@ -296,6 +465,43 @@ def _function_axis(r: Assessment) -> AxisConfidence:
             f"other substitutions at this position occur as natural variants: {shown}"
             + (f" (and {len(r.variants_nearby) - 3} more)"
                if len(r.variants_nearby) > 3 else "")
+        )
+
+    if (c := r.conservation) is not None:
+        if axis.tier is Tier.NONE:
+            axis.tier = Tier.PREDICTED
+        axis.add(
+            f"across {c.aligned} homologues in {c.cluster}, spanning {c.organisms} "
+            f"organisms, the position is **{c.label}**: {c.identical} of "
+            f"{c.aligned} carry {c.wild_type} "
+            f"({c.fraction_identical:.0%}, Shannon entropy {c.entropy:.2f} bits)"
+        )
+        if c.mutant_seen:
+            axis.add(
+                f"{c.mutant_seen} of those homologues already carry {c.mutant} here, "
+                "the residue being substituted in. A change the family already "
+                "tolerates is unlikely to be structurally fatal"
+            )
+        elif alts := c.alternatives(3):
+            shown = ", ".join(f"{res} in {n}" for res, n in alts)
+            axis.add(
+                f"no homologue carries {c.mutant} at this position. What is seen "
+                f"instead of {c.wild_type}: {shown}"
+            )
+        axis.warn(
+            "conservation here is a star alignment anchored on the query, not a "
+            "curated multiple alignment, and it measures which organisms have been "
+            "sequenced as much as it measures constraint. A residue can look "
+            "invariant because the cluster is one genus sampled many times"
+        )
+
+    if r.site_group is not None and len(r.site_group[1]) > 1:
+        key, members = r.site_group
+        ligand = next((f.ligand for f in members if f.ligand), "") or key
+        axis.add(
+            f"the residue is one of {len(members)} contacting {ligand}, at "
+            f"positions {_site_positions(members)}. The others are candidates for "
+            "the same experiment, and may be more or less tolerant than this one"
         )
 
     if r.same_position:
@@ -447,6 +653,18 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
             else "no rule fired either way"
         )
         axis.reasons.insert(0, f"Structural call: {verdict}.")
+        if not disrupting and not neutralish and st is not None:
+            # Saying only "no rule fired" withholds what was actually measured,
+            # which the reader can weigh themselves.
+            measured = [f"pLDDT {st.plddt:.0f}"]
+            if st.burial:
+                measured.append(f"{st.burial} ({st.neighbours} neighbours within 8 A)")
+            if st.secondary_structure:
+                measured.append(st.secondary_structure.lower())
+            axis.add(
+                "no rule in this version applies to the substitution, but the "
+                "position measures: " + "; ".join(measured)
+            )
         axis.warn(
             "this is a rule-based call over published constants and model geometry, "
             "not a stability prediction. A ddG in kcal/mol needs ThermoMPNN or "

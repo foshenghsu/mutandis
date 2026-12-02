@@ -309,6 +309,30 @@ class Protein:
             if f.type in ("Active site", "Binding site") and f.is_single_residue
         ]
 
+    def site_groups(self) -> dict[str, list[Feature]]:
+        """Functional sites grouped by what they act on.
+
+        A catalytic zinc held by three histidines is annotated as three separate
+        ``Binding site`` features. Read one at a time they look like three
+        unrelated facts; grouped, they say the thing that matters, which is that
+        the residue is one of several holding the same ligand. Grouping is the
+        cheapest synthesis in the whole tool and it changes how a report reads.
+        """
+        groups: dict[str, list[Feature]] = {}
+        for f in self.features:
+            if f.type not in ("Active site", "Binding site"):
+                continue
+            key = f.ligand_id or f.ligand or f.description or f.type
+            groups.setdefault(key, []).append(f)
+        return groups
+
+    def site_group_for(self, pos: int) -> tuple[str, list[Feature]] | None:
+        """The group of co-acting sites this position belongs to, if any."""
+        for key, members in self.site_groups().items():
+            if any(f.covers(pos) for f in members):
+                return key, members
+        return None
+
     def mutagenesis_at(self, pos: int) -> list[Mutagenesis]:
         return [m for m in self.mutagenesis if m.start <= pos <= m.end]
 

@@ -1,7 +1,8 @@
 # mutandis
 
-Assess a single point mutation in any protein, and say plainly what is known,
-what is inferred, and what the tool cannot tell you.
+Assess a single point mutation in any protein — disease-associated proteins and the
+partners they bind — and say plainly what is known, what is inferred, and what the
+tool cannot tell you.
 
 Give it a protein and a substitution. It retrieves the evidence that exists for
 that exact residue, computes the geometry around it from a structure, describes
@@ -16,7 +17,33 @@ mode is meant to hand back.
 mutandis P00918 H94A
 ```
 
-## Why it exists, and what it does not try to be
+## Why I built this
+
+I make point mutations at the bench. Every one starts the same way: open UniProt and
+check whether the residue is annotated, open a structure and look at what sits near
+it, search for anyone who has mutated it before, then decide. That assembly is slow,
+I do it by hand each time, and it produces nothing reusable — the reasoning stays in
+my head and the next person starts over.
+
+The tools that automate it answer a different question. ProtVar does the human
+variant assessment well, and if all you want is a pathogenicity read on a human
+missense variant you should use it instead of this. But that is rarely the question I
+have. Mine is "what will this substitution do to this protein, and to the partner it
+binds" — and that question does not stay inside one species. The disease protein is
+human; the tractable experiment is often in a model organism's ortholog; the
+interacting partner may be characterised in neither. A single score between 0 and 1
+spans none of that, and it cannot tell you whether it rests on a measured enzyme
+assay or on a rule that nobody has ever checked.
+
+So this tool does the assembly and shows its working. It answers four questions
+separately, stamps each answer with the quality of the evidence behind it, and
+declines the ones it cannot support. **It does not make better predictions than the
+established predictors, and it does not try to.** What it produces is a page you can
+argue with rather than a number you cannot interrogate — and for proteins outside the
+human variant databases, that is the difference between a starting point and a dead
+end.
+
+## What it does not try to be
 
 For human variants, [ProtVar](https://www.ebi.ac.uk/ProtVar/) already does the
 forward assessment well, and it does things this tool does not: genomic-to-protein
@@ -51,7 +78,8 @@ it is.
 | Is the structural effect disrupting or neutral? | Stated rules over pLDDT, burial, secondary structure and published residue volumes — shown, not hidden |
 | Does it affect protein-protein interactions? | Curator statements naming a partner. Declined when there are none, rather than guessed |
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
-| How do I build it? | Codons for the target residue, with the host-table caveat |
+| How constrained is the position? | Aligns the UniRef50 cluster's members to this protein and reports what they carry here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
+| How do I build it? | Site-directed mutagenesis primers designed against **your** template, with Tm, GC and the things that would make them fail |
 
 ## A worked example
 
@@ -72,10 +100,23 @@ histidines. The report says:
 - **PTM — declined,** with the reason: the position's role as a binding site is
   established, so listing the modifications histidine can carry in general would
   be noise.
+- **Constraint — invariant.** 92 of 92 aligned homologues across 71 organisms carry
+  histidine here, and not one carries alanine.
+
+The bottom line it prints is the synthesis: *one of 3 residues contacting Zn(2+)
+(positions 94, 96, 119)*. That sentence is the thing a reader wants first, and it is
+assembled from three separate annotations that each look unremarkable alone.
 
 For `P04637 R175H` (TP53, Li-Fraumeni) the function tier is `observed` rather than
 `experimental`, and the headline says why: the substitution is recorded in people,
 which is strong evidence the residue matters and no evidence about how.
+
+`Q13148 A315T` (TDP-43, ALS) shows why the axes are kept apart. The structural call
+is "probably neutral for the fold" — pLDDT 41, solvent-exposed, five neighbours — and
+the constraint is invariant across 190 homologues in 131 organisms. Both are correct.
+Disordered does not mean unconstrained, and A315T does not act by destabilising a
+fold. A tool that collapsed these into one score would have to pick one and would
+pick the wrong one. This one reports the disagreement and leaves it to you.
 
 ## Install
 
@@ -97,8 +138,26 @@ mutandis CAH2_HUMAN p.His94Ala        # entry name, HGVS notation
 mutandis "CA2 human" H94A             # gene name plus organism
 mutandis P04637 R175H --out p53.md    # write a file
 mutandis P00918 H94A --no-structure   # skip the AlphaFold download
+mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow step)
 mutandis --sources                    # every data source and its licence
 ```
+
+For primers, pass your construct:
+
+```bash
+mutandis P00918 H94A --template my_plasmid.fasta
+```
+
+The template is required rather than fetched, and that is deliberate. A primer has
+to anneal to the DNA in your tube. Most constructs are codon-optimised synthetic
+genes or a native gene in a particular vector, and neither matches the genomic
+coding sequence a database would return. The tool finds the reading frame itself,
+searching both strands, confirms the template really encodes this protein at this
+position, and refuses if it does not — so a template for the wrong isoform or the
+wrong gene is caught rather than silently used.
+
+A full run takes a few seconds; the homologue alignment is almost all of it, and
+scales with protein length. Everything is cached, so a repeat is instant.
 
 Notation is flexible: `D156A`, `p.D156A`, `Asp156Ala`, `p.Asp156Ala`,
 `p.(Asp156Ala)`, and lower case. Nucleotide-level HGVS, indels and frameshifts are
@@ -133,8 +192,14 @@ could appear to do and deliberately does not.
 
 - **No stability prediction.** No ddG. That number belongs to ThermoMPNN or FoldX.
 - **No pathogenicity call.** No clinical interpretation of any kind.
-- **No conservation or deep-mutational-scan estimate.** A position invariant across
-  all homologues is not flagged as such yet. This is the largest real gap.
+- **Conservation is a star alignment, not a curated multiple alignment.** Every
+  homologue is aligned to this protein pairwise and the frequencies tallied over
+  those alignments. That is reliable for "what sits opposite this residue" and not
+  for anything needing consistent columns across the family. It also measures which
+  organisms have been sequenced as much as it measures constraint: a residue can
+  look invariant because the cluster is one genus sampled forty times. The cluster
+  size and the organism count are printed so you can judge.
+- **No deep-mutational-scan or DMS-calibrated fitness estimate.**
 - **No interface energetics.** Whether a residue lies in a protein-protein
   interface needs co-complex structures, which this version does not fetch.
 - **No literature search.** UniProt's mutagenesis records are a shortcut that
@@ -172,11 +237,13 @@ never for training, and nothing is vendored into this repository. See
 ```
 src/mutandis/
   notation.py    parsing and sequence verification; refuses rather than guesses
-  uniprot.py     retrieval and the feature-parsing rules
+  uniprot.py     retrieval, feature-parsing rules, functional-site grouping
   structure.py   AlphaFold coordinates, pLDDT, heavy-atom distances
+  conservation.py homologue retrieval and per-position constraint
+  primers.py     reading-frame search and site-directed mutagenesis design
   chemistry.py   BLOSUM62, volumes, hydropathy — published constants
   evidence.py    ECO codes to evidence tiers; per-axis confidence
-  assess.py      the four questions, answered separately
+  assess.py      the four questions, answered separately, plus the bottom line
   report.py      markdown rendering; computes nothing
   sources.py     the licence registry the code enforces
   codon.py       the standard genetic code

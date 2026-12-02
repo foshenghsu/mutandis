@@ -20,6 +20,7 @@ classifiers = [
 ]
 dependencies = [
   "requests>=2.31",
+  "biopython>=1.83",
 ]
 
 [project.optional-dependencies]
@@ -38,3 +39,14 @@ testpaths = ["tests"]
 python_version = "3.10"
 strict = true
 files = ["src/mutandis"]
+
+[[tool.mypy.overrides]]
+module = ["Bio.*"]
+ignore_missing_imports = true
+
+# Biopython ships no type stubs, so calls into it read as untyped. mypy applies
+# this check in the calling file, so the relaxation has to sit on the one module
+# that touches Biopython. Every other strict check still applies there.
+[[tool.mypy.overrides]]
+module = ["mutandis.conservation"]
+disallow_untyped_calls = false

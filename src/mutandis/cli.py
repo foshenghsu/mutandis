@@ -15,6 +15,7 @@ from pathlib import Path
 from mutandis import __version__, notation
 from mutandis.assess import assess
 from mutandis.net import Fetcher, FetchError, NotFound, default_cache_dir
+from mutandis.primers import TemplateError, read_fasta
 from mutandis.report import render
 from mutandis.sources import EXCLUDED, SOURCES, restricted_sources
 from mutandis.uniprot import fetch_protein
@@ -51,6 +52,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="the substitution: D156A, p.Asp156Ala, p.(Asp156Ala)",
     )
     parser.add_argument("-o", "--out", type=Path, help="write the report to a file")
+    parser.add_argument(
+        "--template",
+        type=Path,
+        help="FASTA (or bare sequence) file holding your construct's DNA. "
+        "Needed for primer design, which must match the template in your tube "
+        "rather than the native gene",
+    )
+    parser.add_argument(
+        "--no-conservation",
+        action="store_true",
+        help="skip the homologue alignment (the slowest step, a few seconds)",
+    )
     parser.add_argument(
         "--no-structure",
         action="store_true",
@@ -140,8 +153,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mutandis: {exc}", file=sys.stderr)
         return 2
 
+    template: str | None = None
+    if args.template:
+        try:
+            template = read_fasta(args.template.read_text())
+        except OSError as exc:
+            print(f"mutandis: could not read the template: {exc}", file=sys.stderr)
+            return 1
+        except TemplateError as exc:
+            print(f"mutandis: {exc}", file=sys.stderr)
+            return 2
+
     try:
-        result = assess(protein, sub, fetcher, use_structure=not args.no_structure)
+        result = assess(
+            protein,
+            sub,
+            fetcher,
+            use_structure=not args.no_structure,
+            use_conservation=not args.no_conservation,
+            template=template,
+        )
     except FetchError as exc:
         print(f"mutandis: {exc}", file=sys.stderr)
         return 3
