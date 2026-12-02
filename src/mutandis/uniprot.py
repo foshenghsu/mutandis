@@ -24,8 +24,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from mutscope.evidence import Tier, best_tier
-from mutscope.net import Fetcher, NotFound
+from mutandis.evidence import Tier, best_tier
+from mutandis.net import Fetcher, NotFound
 
 __all__ = [
     "Protein",

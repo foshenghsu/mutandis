@@ -8,7 +8,7 @@ are enforced:
    terms are printed the first time it is enabled in a session.
 2. Nothing is cached to disk from a source whose terms do not permit retaining a
    copy, except the short-lived request cache, which is cleared with
-   ``mutscope --clear-cache``.
+   ``mutandis --clear-cache``.
 
 Terms were read from the live pages on 2 December 2026. They change. ``verified``
 records when, so a stale entry is visible rather than silently trusted.

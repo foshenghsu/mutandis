@@ -21,12 +21,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from mutscope import chemistry
-from mutscope.evidence import AxisConfidence, Tier
-from mutscope.net import Fetcher, NotFound
-from mutscope.notation import Substitution
-from mutscope.structure import Model, fetch_alphafold
-from mutscope.uniprot import (
+from mutandis import chemistry
+from mutandis.evidence import AxisConfidence, Tier
+from mutandis.net import Fetcher, NotFound
+from mutandis.notation import Substitution
+from mutandis.structure import Model, fetch_alphafold
+from mutandis.uniprot import (
     FUNCTIONAL_TYPES,
     REGION_TYPES,
     STRUCTURAL_TYPES,

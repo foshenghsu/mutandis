@@ -1,4 +1,4 @@
-# mutscope
+# mutandis
 
 Assess a single point mutation in any protein, and say plainly what is known,
 what is inferred, and what the tool cannot tell you.
@@ -8,8 +8,12 @@ that exact residue, computes the geometry around it from a structure, describes
 what the swap changes chemically, and grades every statement by the quality of the
 evidence behind it.
 
+The name comes from *mutatis mutandis*. In Latin *mutandis* is "the things that
+must be changed" — which is what a point mutation is, and what the reverse-design
+mode is meant to hand back.
+
 ```bash
-mutscope P00918 H94A
+mutandis P00918 H94A
 ```
 
 ## Why it exists, and what it does not try to be
@@ -88,12 +92,12 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ## Usage
 
 ```bash
-mutscope P00918 H94A                  # accession
-mutscope CAH2_HUMAN p.His94Ala        # entry name, HGVS notation
-mutscope "CA2 human" H94A             # gene name plus organism
-mutscope P04637 R175H --out p53.md    # write a file
-mutscope P00918 H94A --no-structure   # skip the AlphaFold download
-mutscope --sources                    # every data source and its licence
+mutandis P00918 H94A                  # accession
+mutandis CAH2_HUMAN p.His94Ala        # entry name, HGVS notation
+mutandis "CA2 human" H94A             # gene name plus organism
+mutandis P04637 R175H --out p53.md    # write a file
+mutandis P00918 H94A --no-structure   # skip the AlphaFold download
+mutandis --sources                    # every data source and its licence
 ```
 
 Notation is flexible: `D156A`, `p.D156A`, `Asp156Ala`, `p.Asp156Ala`,
@@ -106,8 +110,8 @@ Every substitution is checked against the real sequence before a single predicti
 is made, and a mismatch stops the run:
 
 ```
-$ mutscope P00918 D94A
-mutscope: D94A does not match the sequence: position 94 is H, not D.
+$ mutandis P00918 D94A
+mutandis: D94A does not match the sequence: position 94 is H, not D.
 
   P00918 (CAH2_HUMAN), sequence version 2, 260 residues.
   If your numbering comes from a different isoform, give that accession directly.
@@ -166,7 +170,7 @@ never for training, and nothing is vendored into this repository. See
 ## Project layout
 
 ```
-src/mutscope/
+src/mutandis/
   notation.py    parsing and sequence verification; refuses rather than guesses
   uniprot.py     retrieval and the feature-parsing rules
   structure.py   AlphaFold coordinates, pLDDT, heavy-atom distances
@@ -178,6 +182,6 @@ src/mutscope/
   codon.py       the standard genetic code
 ```
 
-Nothing in `src/mutscope/` depends on a language model. That boundary is enforced
+Nothing in `src/mutandis/` depends on a language model. That boundary is enforced
 by layout rather than convention, because it is the one decision in the project
 that would be hard to reverse later.

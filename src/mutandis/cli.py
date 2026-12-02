@@ -1,7 +1,7 @@
 """Command-line entry point.
 
 The CLI is deliberately thin. It resolves input, runs the assessment, and writes
-markdown. All the judgement lives in :mod:`mutscope.assess`, so the same
+markdown. All the judgement lives in :mod:`mutandis.assess`, so the same
 assessment can be driven from a notebook, a script or an agent without going
 through argument parsing.
 """
@@ -12,19 +12,19 @@ import argparse
 import sys
 from pathlib import Path
 
-from mutscope import __version__, notation
-from mutscope.assess import assess
-from mutscope.net import Fetcher, FetchError, NotFound, default_cache_dir
-from mutscope.report import render
-from mutscope.sources import EXCLUDED, SOURCES, restricted_sources
-from mutscope.uniprot import fetch_protein
+from mutandis import __version__, notation
+from mutandis.assess import assess
+from mutandis.net import Fetcher, FetchError, NotFound, default_cache_dir
+from mutandis.report import render
+from mutandis.sources import EXCLUDED, SOURCES, restricted_sources
+from mutandis.uniprot import fetch_protein
 
 __all__ = ["main", "build_parser"]
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mutscope",
+        prog="mutandis",
         description=(
             "Assess a single point mutation in a protein: what is known about the "
             "position, what the substitution changes chemically and structurally, "
@@ -32,9 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Examples:\n"
-            "  mutscope P00918 H94A\n"
-            "  mutscope CAH2_HUMAN p.His94Ala\n"
-            "  mutscope P04637 R175H --out tp53_r175h.md\n\n"
+            "  mutandis P00918 H94A\n"
+            "  mutandis CAH2_HUMAN p.His94Ala\n"
+            "  mutandis P04637 R175H --out tp53_r175h.md\n\n"
             "Data licences differ from this tool's MIT licence. See NOTICE.md."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sources", action="store_true", help="list every data source and its licence, then exit"
     )
-    parser.add_argument("--version", action="version", version=f"mutscope {__version__}")
+    parser.add_argument("--version", action="version", version=f"mutandis {__version__}")
     return parser
 
 
@@ -107,27 +107,27 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.protein or not args.mutation:
         parser.print_usage(sys.stderr)
-        print("\nmutscope: give a protein and a mutation, for example: "
-              "mutscope P00918 H94A", file=sys.stderr)
+        print("\nmutandis: give a protein and a mutation, for example: "
+              "mutandis P00918 H94A", file=sys.stderr)
         return 2
 
     try:
         protein = fetch_protein(args.protein, fetcher)
     except NotFound as exc:
-        print(f"mutscope: {exc}", file=sys.stderr)
+        print(f"mutandis: {exc}", file=sys.stderr)
         return 1
     except FetchError as exc:
-        print(f"mutscope: {exc}", file=sys.stderr)
+        print(f"mutandis: {exc}", file=sys.stderr)
         return 3
 
     if not protein.sequence:
-        print(f"mutscope: {protein.accession} carries no sequence", file=sys.stderr)
+        print(f"mutandis: {protein.accession} carries no sequence", file=sys.stderr)
         return 1
 
     try:
         sub = notation.parse(args.mutation, protein.sequence)
     except notation.SequenceMismatch as exc:
-        print(f"mutscope: {exc}", file=sys.stderr)
+        print(f"mutandis: {exc}", file=sys.stderr)
         print(
             f"\n  {protein.accession} ({protein.entry_name}), sequence version "
             f"{protein.sequence_version}, {len(protein.sequence)} residues.\n"
@@ -137,13 +137,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     except notation.NotationError as exc:
-        print(f"mutscope: {exc}", file=sys.stderr)
+        print(f"mutandis: {exc}", file=sys.stderr)
         return 2
 
     try:
         result = assess(protein, sub, fetcher, use_structure=not args.no_structure)
     except FetchError as exc:
-        print(f"mutscope: {exc}", file=sys.stderr)
+        print(f"mutandis: {exc}", file=sys.stderr)
         return 3
 
     text = render(result)

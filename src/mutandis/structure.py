@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from mutscope.net import Fetcher, NotFound
+from mutandis.net import Fetcher, NotFound
 
 __all__ = ["Residue", "Model", "fetch_alphafold", "AF_API"]
 

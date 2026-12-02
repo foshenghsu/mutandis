@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from mutscope.chemistry import (
+from mutandis.chemistry import (
     CHARGE,
     HYDROPATHY,
     MODIFIABLE,

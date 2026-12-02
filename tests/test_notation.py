@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from mutscope.notation import NotationError, SequenceMismatch, parse
+from mutandis.notation import NotationError, SequenceMismatch, parse
 
 # Human carbonic anhydrase 2, first 100 residues of P00918 (sequence version 2).
 # His94 is one of the three zinc-coordinating histidines.

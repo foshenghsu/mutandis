@@ -1,10 +1,10 @@
 # Data sources, licences and eligibility
 
-`mutscope`'s own code is MIT (see `LICENSE`). **The data it retrieves is not.** The MIT grant on
+`mutandis`'s own code is MIT (see `LICENSE`). **The data it retrieves is not.** The MIT grant on
 this code says nothing about the terms attached to the data sources below, and those terms follow
 the data rather than the code. If you run this tool, you are the licensee of whatever it fetches.
 
-This file is the authoritative list. It is kept in step with `src/mutscope/sources.py`, which
+This file is the authoritative list. It is kept in step with `src/mutandis/sources.py`, which
 carries the same terms in machine-readable form and prints them before first use of any
 restricted source.
 
@@ -80,5 +80,5 @@ These are not integrated and will not be. Research use does not clear either of 
 ## Attribution
 
 Please cite the sources you actually used. CC0 and public-domain dedications remove the legal
-requirement, not the scientific obligation. `mutscope` prints the citation list for every source
+requirement, not the scientific obligation. `mutandis` prints the citation list for every source
 that contributed to a report.

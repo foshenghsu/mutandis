@@ -6,7 +6,7 @@ assessed. The last section is not an apology. It is the part that stops the repo
 being used as though it answered more than it did.
 
 Nothing here computes anything. Every number in the output came from
-:mod:`mutscope.assess`, which in turn got it from a retrieved record, a published
+:mod:`mutandis.assess`, which in turn got it from a retrieved record, a published
 constant or model coordinates.
 """
 
@@ -14,10 +14,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from mutscope import __version__, codon
-from mutscope.assess import Assessment
-from mutscope.evidence import Tier, describe_tier
-from mutscope.sources import citation_for
+from mutandis import __version__, codon
+from mutandis.assess import Assessment
+from mutandis.evidence import Tier, describe_tier
+from mutandis.sources import citation_for
 
 __all__ = ["render"]
 
@@ -180,7 +180,7 @@ def render(a: Assessment) -> str:
     w(f"- Sequence pinned as `{a.canonical_key}` (accession, sequence version, "
       "CRC64 checksum). A report generated against a different sequence version is "
       "not comparable with this one.")
-    w(f"- mutscope {__version__}, generated "
+    w(f"- mutandis {__version__}, generated "
       f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}.")
     w("- Data licences differ from this tool's licence. See NOTICE.md.")
     w("")

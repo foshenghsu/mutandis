@@ -22,7 +22,7 @@ import requests
 
 __all__ = ["Fetcher", "FetchError", "NotFound", "default_cache_dir"]
 
-USER_AGENT = "mutscope/0.1.0 (research tool; https://github.com/)"
+USER_AGENT = "mutandis/0.1.0 (research tool; https://github.com/)"
 
 
 class FetchError(RuntimeError):
@@ -39,7 +39,7 @@ class NotFound(FetchError):
 
 def default_cache_dir() -> Path:
     base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
-    return Path(base) / "mutscope"
+    return Path(base) / "mutandis"
 
 
 class Fetcher:

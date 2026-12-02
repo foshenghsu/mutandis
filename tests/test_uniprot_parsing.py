@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from mutscope.evidence import Tier
-from mutscope.uniprot import _build
+from mutandis.evidence import Tier
+from mutandis.uniprot import _build
 
 BASE: dict[str, Any] = {
     "primaryAccession": "P00000",
