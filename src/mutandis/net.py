@@ -22,7 +22,13 @@ import requests
 
 __all__ = ["Fetcher", "FetchError", "NotFound", "default_cache_dir"]
 
-USER_AGENT = "mutandis/0.1.0 (research tool; https://github.com/)"
+#: EBI asks automated clients to identify themselves and to give a contact address.
+#: The repository URL is that contact: an issue there reaches the author. No personal
+#: address is hard-coded, deliberately, because this string is sent to every service
+#: the tool touches. Put one here if you would rather be reachable directly.
+USER_AGENT = (
+    "mutandis/0.1.0 (research tool; https://github.com/foshenghsu/mutandis)"
+)
 
 
 class FetchError(RuntimeError):
