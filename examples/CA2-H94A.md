@@ -48,7 +48,7 @@ Read with:
 
 **Not assessed.** There was no evidence to work from.
 
-- no annotation at this position refers to a protein partner, and this version does not retrieve co-complex structures, so whether the residue lies in an interface is unknown. An interactome lookup would list partners without answering that question, so it is not shown
+- the entry describes partners for this protein but maps none of them to a region, so there is nothing to place this residue against. The partner description is quoted later in the report
 
 ## 4. Effect on post-translational modification
 
@@ -64,6 +64,14 @@ Read with:
 - markedly more hydrophobic (Kyte-Doolittle +5.0)
 
 These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle hydropathy), not predictions. They describe the swap, and on their own they say nothing about whether this protein tolerates it.
+
+## Interaction surface of this protein
+
+**No interaction region is mapped on this protein**, although the entry does describe partners. Nothing can be said about whether position 94 is involved in any of them.
+
+UniProt's own description of this protein's partners:
+
+> Interacts with SLC4A4 (PubMed:14567693, PubMed:15218065). Interaction with SLC4A7 regulates SLC4A7 transporter activity (PubMed:14736710). Interacts with SLC26A6 isoform 4 (via C-terminus cytoplasmic domain) (PubMed:15990874) (PMID:14567693, PMID:14736710, PMID:15218065, PMID:15990874)
 
 ## Evolutionary constraint
 
@@ -114,7 +122,7 @@ Which one to use depends on your **expression host**, not on this protein's own 
 - **Stability in kcal/mol.** No ddG is reported. That number belongs to ThermoMPNN or FoldX, and inventing one would be worse than omitting it.
 - **Deep mutational scanning.** No DMS-calibrated fitness estimate is computed. Conservation across homologues is reported instead, which is a weaker and differently biased signal.
 - **Pathogenicity.** No clinical interpretation is offered. For human variants use ClinVar and a calibrated predictor; ProtVar already assembles both.
-- **Interface energetics.** Whether a residue sits in a protein-protein interface needs co-complex structures, which this version does not retrieve.
+- **Interface energetics.** The interaction section says whether the residue is in or near an annotated region. It does not say what changing it costs the partner: that needs co-complex structures and SKEMPI-calibrated prediction, neither of which this version runs.
 - **Splicing and mRNA effects.** Not modelled, including for synonymous changes.
 - **The literature.** No publication search was run. UniProt's mutagenesis records are a shortcut that exists for some proteins and not others: in a thirteen-protein test, four had none at all, so their absence here means nothing.
 
@@ -126,5 +134,5 @@ Which one to use depends on your **expression host**, not on this protein's own 
 ## Reproducibility
 
 - Sequence pinned as `P00918.2:2EC2BB7548F10558` (accession, sequence version, CRC64 checksum). A report generated against a different sequence version is not comparable with this one.
-- mutandis 0.1.0, generated 2026-12-02 22:38 UTC.
+- mutandis 0.1.0, generated 2026-12-02 22:44 UTC.
 - Data licences differ from this tool's licence. See NOTICE.md.

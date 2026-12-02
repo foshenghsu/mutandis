@@ -183,3 +183,116 @@ def test_binding_site_keeps_its_ligand_identity() -> None:
     assert feature.ligand == "Zn(2+)" and feature.ligand_id == "ChEBI:CHEBI:29105"
     assert feature.tier is Tier.STRUCTURAL
     assert "Zn(2+)" in feature.label() and "CHEBI:29105" in feature.label()
+
+
+def _region(kind: str, start: int, end: int, description: str,
+            eco: str = "ECO:0000269") -> dict[str, Any]:
+    return {
+        "type": kind,
+        "location": {"start": {"value": start, "modifier": "EXACT"},
+                     "end": {"value": end, "modifier": "EXACT"}},
+        "description": description,
+        "evidences": [{"evidenceCode": eco}],
+    }
+
+
+def test_interaction_regions_are_found_and_the_partner_named() -> None:
+    p = _entry(_region("Region", 100, 300, "Required for interaction with ZNF385A"))
+    (region,) = p.interaction_regions()
+    assert region.partner == "ZNF385A"
+    assert region.width == 201 and not region.is_narrow
+
+
+def test_a_narrow_region_reads_differently_from_a_wide_one() -> None:
+    """The width distinction is the whole point: contact versus requirement."""
+    p = _entry(
+        _region("Region", 241, 248, "Interaction with 53BP2"),
+        _region("Region", 100, 370, "Interaction with HIPK1"),
+    )
+    narrow, wide = p.interaction_regions()
+    assert narrow.is_narrow and narrow.width == 8
+    assert not wide.is_narrow and wide.width == 271
+    assert p.interaction_regions() == [narrow, wide], "narrowest first"
+
+
+def test_mutagenesis_records_never_enter_the_interaction_map() -> None:
+    """The trap: 'when associated with' means a second mutation, not a partner.
+
+    Carbonic anhydrase is full of these. Scanning mutagenesis records for
+    interaction prose reported eight interaction regions for a protein that has
+    none annotated.
+    """
+    p = _entry(
+        _mutagen(3, "H", ["A"], "Reduced proton transfer; when associated with A-64.", ["1"]),
+        _mutagen(4, "A", ["G"], "Complex stability is decreased; when associated with S-7.", ["2"]),
+    )
+    assert p.interaction_regions() == []
+
+
+def test_natural_variants_never_enter_the_interaction_map() -> None:
+    p = _entry(
+        {
+            "type": "Natural variant",
+            "location": {"start": {"value": 3, "modifier": "EXACT"},
+                         "end": {"value": 3, "modifier": "EXACT"}},
+            "description": "in LFS; reduces interaction with ZNF385A",
+            "alternativeSequence": {"originalSequence": "H", "alternativeSequences": ["Y"]},
+        }
+    )
+    assert p.interaction_regions() == []
+
+
+def test_a_region_with_no_interaction_prose_is_excluded() -> None:
+    p = _entry(_region("Region", 10, 20, "Transactivation domain"))
+    assert p.interaction_regions() == []
+
+
+def test_coiled_coils_and_cross_links_count_without_prose() -> None:
+    """A coiled coil mediates an interaction by definition; a cross-link is one."""
+    p = _entry(
+        _region("Coiled coil", 10, 40, ""),
+        _region("Cross-link", 50, 50,
+                "Glycyl lysine isopeptide (Lys-Gly) (interchain with G-Cter in SUMO2)"),
+    )
+    regions = p.interaction_regions()
+    assert {r.type for r in regions} == {"Coiled coil", "Cross-link"}
+    assert next(r for r in regions if r.type == "Cross-link").partner == "SUMO2"
+
+
+def test_a_ligand_binding_site_is_not_a_protein_interaction() -> None:
+    """Zinc is not a partner. A binding site with no ligand named usually is."""
+    with_ligand = {
+        "type": "Binding site",
+        "location": {"start": {"value": 3, "modifier": "EXACT"},
+                     "end": {"value": 3, "modifier": "EXACT"}},
+        "description": "",
+        "ligand": {"name": "Zn(2+)", "id": "ChEBI:CHEBI:29105"},
+        "evidences": [{"evidenceCode": "ECO:0007744"}],
+    }
+    assert _entry(with_ligand).interaction_regions() == []
+
+    without = dict(with_ligand)
+    without.pop("ligand")
+    assert len(_entry(without).interaction_regions()) == 1
+
+
+def test_subunit_comment_is_captured_with_its_citations() -> None:
+    payload = dict(BASE)
+    payload["features"] = []
+    payload["comments"] = [
+        {"commentType": "FUNCTION", "texts": [{"value": "Does a thing."}]},
+        {"commentType": "SUBUNIT", "texts": [{
+            "value": "Forms a homotetramer. Interacts with GroES.",
+            "evidences": [{"evidenceCode": "ECO:0000269", "source": "PubMed", "id": "999"}],
+        }]},
+    ]
+    p = _build(payload)
+    assert p.subunit.startswith("Forms a homotetramer")
+    assert p.subunit_pubmed == ("999",)
+
+
+def test_covering_regions_are_detected_at_the_boundaries() -> None:
+    p = _entry(_region("Region", 100, 200, "Interaction with X"))
+    (region,) = p.interaction_regions()
+    assert region.covers(100) and region.covers(200) and region.covers(150)
+    assert not region.covers(99) and not region.covers(201)

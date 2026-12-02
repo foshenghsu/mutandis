@@ -18,6 +18,7 @@ from mutandis import __version__, codon
 from mutandis.assess import Assessment
 from mutandis.evidence import Tier, describe_tier
 from mutandis.sources import citation_for
+from mutandis.uniprot import NARROW_REGION, InteractionRegion
 
 __all__ = ["render"]
 
@@ -110,6 +111,12 @@ def render(a: Assessment) -> str:
     w("These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle "
       "hydropathy), not predictions. They describe the swap, and on their own they "
       "say nothing about whether this protein tolerates it.")
+    w("")
+
+    w("## Interaction surface of this protein")
+    w("")
+    for line in _interaction_section(a):
+        w(line)
     w("")
 
     if (c := a.conservation) is not None:
@@ -252,6 +259,144 @@ def render(a: Assessment) -> str:
     return "\n".join(out)
 
 
+#: Width of the text track. 60 columns fits a terminal and a markdown code block
+#: without wrapping at any sensible window size.
+_TRACK = 60
+
+
+def _track(length: int, regions: list[InteractionRegion], position: int) -> list[str]:
+    """A one-line map of the chain with the interaction regions marked.
+
+    Each column stands for a stretch of residues, so the track shows where things
+    are relative to one another and is not a residue-level diagram. The mutated
+    position always wins its column, because losing it would be the one failure
+    that matters.
+    """
+    if length < 1:
+        return []
+    per_column = length / _TRACK
+    cells = ["."] * _TRACK
+
+    def column_of(residue: int) -> int:
+        return min(_TRACK - 1, int((residue - 1) / per_column))
+
+    for region in regions:
+        mark = "#" if region.is_narrow else "="
+        for col in range(column_of(region.start), column_of(region.end) + 1):
+            # A narrow region must not be overwritten by a wide one laid on top.
+            if cells[col] != "#":
+                cells[col] = mark
+
+    cells[column_of(position)] = "X"
+    ruler = f"1{' ' * (_TRACK - 2 - len(str(length)))}{length}"
+    return ["```", "".join(cells), ruler, "```"]
+
+
+def _interaction_section(a: Assessment) -> list[str]:
+    """Where on this protein the interaction annotations fall.
+
+    Answers one question: is the mutated residue in, or near, a part of this
+    protein that is known to bind something. It does not say what happens to the
+    partner, because that needs a co-complex structure this version does not fetch.
+    """
+    out: list[str] = []
+    regions = a.interaction_regions
+    sub = a.substitution
+
+    if not regions:
+        if a.protein.subunit:
+            out.append(
+                "**No interaction region is mapped on this protein**, although the "
+                "entry does describe partners. Nothing can be said about whether "
+                f"position {sub.pos} is involved in any of them."
+            )
+            out.append("")
+            out.append(_subunit_quote(a))
+        else:
+            out.append(
+                "No part of this protein is annotated as binding a protein partner, "
+                "and no partners are described in the entry. That is an absence of "
+                "annotation, not evidence the protein has none."
+            )
+        return out
+
+    narrow = [r for r in regions if r.is_narrow]
+    out.append(
+        f"{len(regions)} regions of this protein are annotated as involved in "
+        f"binding something; {len(narrow)} of them are {NARROW_REGION} residues or "
+        "fewer."
+    )
+    out.append("")
+    out.extend(_track(len(a.protein.sequence), regions, sub.pos))
+    out.append("")
+    out.append(
+        f"`X` is position {sub.pos}. `#` marks a narrow region, `=` a wide one, "
+        "`.` unannotated. Each column covers several residues, so read it for "
+        "position relative to the regions, not for residue boundaries."
+    )
+    out.append("")
+
+    out.append("| Residues | Width | Partner | Reading | Evidence | Here? |")
+    out.append("|---|---|---|---|---|---|")
+    # Regions covering the position come first, so truncating the table can never
+    # hide a hit. Within each group the narrowest, most informative go first.
+    ordered = [r for r in regions if r.covers(sub.pos)] + [
+        r for r in regions if not r.covers(sub.pos)
+    ]
+    shown = 0
+    for region in ordered:
+        if shown >= 20:
+            break
+        shown += 1
+        reading = "plausible contact" if region.is_narrow else "mapped requirement"
+        here = "**yes**" if region.covers(sub.pos) else ""
+        partner = region.partner or "not named"
+        out.append(
+            f"| {region.span()} | {region.width} | {partner} | {reading} | "
+            f"{region.tier.value} | {here} |"
+        )
+    if len(regions) > shown:
+        out.append(f"| ... | | {len(regions) - shown} more | | | |")
+    out.append("")
+
+    if a.interaction_here:
+        widths = ", ".join(f"{r.span()} ({r.width} residues)" for r in a.interaction_here)
+        out.append(f"**Position {sub.pos} falls in: {widths}.**")
+    elif (found := a.nearest_interaction) is not None:
+        region, distance = found
+        out.append(
+            f"**Position {sub.pos} is not in any annotated region.** The nearest "
+            f"narrow one is {region.span()}, {distance:.1f} A away measured between "
+            "nearest heavy atoms."
+        )
+    else:
+        out.append(
+            f"**Position {sub.pos} is not in any annotated interaction region**, and "
+            "no narrow region was close enough in the model to measure usefully."
+        )
+    out.append("")
+    out.append(
+        f"A region wider than {NARROW_REGION} residues is read as a mapped "
+        "requirement rather than an interface. Those annotations usually come from "
+        "truncation or deletion experiments, which show the protein needs that "
+        "stretch to bind without showing which residues make the contact. Treat a "
+        "hit in a wide region as a reason to look, not as a finding."
+    )
+    if a.protein.subunit:
+        out.append("")
+        out.append(_subunit_quote(a))
+    return out
+
+
+def _subunit_quote(a: Assessment) -> str:
+    text = a.protein.subunit
+    if len(text) > 600:
+        text = text[:600].rsplit(". ", 1)[0] + ". [...]"
+    cites = ", ".join(f"PMID:{p}" for p in a.protein.subunit_pubmed[:6])
+    suffix = f" ({cites})" if cites else ""
+    return f"UniProt's own description of this protein's partners:\n\n> {text}{suffix}"
+
+
 def _headline(a: Assessment) -> str:
     func = a.axes.get("function")
     if func is None or not func.is_reportable:
@@ -305,8 +450,10 @@ def _not_assessed(a: Assessment) -> list[str]:
         "**Pathogenicity.** No clinical interpretation is offered. For human "
         "variants use ClinVar and a calibrated predictor; ProtVar already assembles "
         "both.",
-        "**Interface energetics.** Whether a residue sits in a protein-protein "
-        "interface needs co-complex structures, which this version does not retrieve.",
+        "**Interface energetics.** The interaction section says whether the residue "
+        "is in or near an annotated region. It does not say what changing it costs "
+        "the partner: that needs co-complex structures and SKEMPI-calibrated "
+        "prediction, neither of which this version runs.",
         "**Splicing and mRNA effects.** Not modelled, including for synonymous changes.",
         "**The literature.** No publication search was run. UniProt's mutagenesis "
         "records are a shortcut that exists for some proteins and not others: in a "

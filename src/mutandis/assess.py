@@ -39,7 +39,9 @@ from mutandis.uniprot import (
     FUNCTIONAL_TYPES,
     REGION_TYPES,
     STRUCTURAL_TYPES,
+    NARROW_REGION,
     Feature,
+    InteractionRegion,
     Mutagenesis,
     Protein,
     Variant,
@@ -110,6 +112,12 @@ class Assessment:
     conservation_note: str = ""
     primer: Primer | None = None
     primer_note: str = ""
+    #: Every annotated interaction region on this protein, narrowest first.
+    interaction_regions: list[InteractionRegion] = field(default_factory=list)
+    #: Those that cover the mutated position.
+    interaction_here: list[InteractionRegion] = field(default_factory=list)
+    #: Closest narrow interaction region in 3D, when a model is available.
+    nearest_interaction: tuple[InteractionRegion, float] | None = None
     axes: dict[str, AxisConfidence] = field(default_factory=dict)
     sources: set[str] = field(default_factory=set)
 
@@ -170,6 +178,10 @@ def assess(
             result.structure_note = f"structure could not be retrieved: {exc}"
 
     result.site_group = protein.site_group_for(sub.pos)
+    result.interaction_regions = protein.interaction_regions()
+    result.interaction_here = [
+        r for r in result.interaction_regions if r.covers(sub.pos)
+    ]
 
     if not use_conservation:
         result.conservation_note = (
@@ -193,6 +205,9 @@ def assess(
             result.conservation_note = str(exc)
         except Exception as exc:
             result.conservation_note = f"conservation could not be computed: {exc}"
+
+    if result.structure is not None:
+        result.nearest_interaction = _nearest_interaction(result)
 
     result.axes["function"] = _function_axis(result)
     result.axes["structure"] = _structure_axis(result)
@@ -358,6 +373,31 @@ def _structural_context(
         secondary_structure=ss,
         at_annotated_site=here,
     )
+
+
+def _nearest_interaction(r: Assessment) -> tuple[InteractionRegion, float] | None:
+    """Distance to the closest narrow interaction region, in angstroms.
+
+    Only narrow regions are measured. The distance to a 270-residue "required for
+    interaction" region is close to meaningless — most of the protein is within a
+    few angstroms of something that large — and computing it would invite the
+    reader to treat it as an interface distance.
+    """
+    model = r.structure.model if r.structure else None
+    if model is None:
+        return None
+    best: tuple[InteractionRegion, float] | None = None
+    for region in r.interaction_regions:
+        if not region.is_narrow or region.covers(r.substitution.pos):
+            continue
+        found = model.nearest(
+            r.substitution.pos, list(range(region.start, region.end + 1))
+        )
+        if found is None:
+            continue
+        if best is None or found[1] < best[1]:
+            best = (region, found[1])
+    return best
 
 
 def _function_axis(r: Assessment) -> AxisConfidence:
@@ -702,28 +742,67 @@ def _interaction_axis(r: Assessment) -> AxisConfidence:
             "computed to check whether the residue contacts them"
         )
 
-    interface_like = [
-        f for f in r.features_at
-        if f.type in ("Site", "Cross-link")
-        or "interact" in f.description.lower()
-        or "interface" in f.description.lower()
-    ]
-    binding_protein = [
-        f for f in r.features_at
-        if f.type == "Binding site" and not f.ligand
-    ]
+    narrow_here = [r_ for r_ in r.interaction_here if r_.is_narrow]
+    wide_here = [r_ for r_ in r.interaction_here if not r_.is_narrow]
 
-    for f in interface_like + binding_protein:
-        axis.tier = f.tier if axis.tier is Tier.NONE else axis.tier
-        axis.add(f"an annotation at this position mentions a partner: {f.label()}")
+    for region in narrow_here:
+        axis.tier = region.tier if axis.tier is Tier.NONE else min(
+            (axis.tier, region.tier), key=lambda t: t.rank
+        )
+        named = f" with {region.partner}" if region.partner else ""
+        axis.add(
+            f"the position sits inside a {region.width}-residue interaction region"
+            f"{named}: {region.label()}"
+        )
+
+    for region in wide_here:
+        if axis.tier.rank > Tier.INFERRED.rank:
+            axis.tier = Tier.INFERRED
+        named = f" {region.partner}" if region.partner else " a partner"
+        axis.add(
+            f"the position falls in residues {region.span()}, which the entry "
+            f"records as required for binding{named}. That region is "
+            f"{region.width} residues wide, so it maps a requirement rather than "
+            "an interface"
+        )
+
+    if wide_here and not narrow_here:
+        axis.warn(
+            f"a region wider than {NARROW_REGION} residues usually comes from "
+            "truncation or deletion experiments. It says the protein needs that "
+            "stretch to bind, not that this residue touches the partner"
+        )
+
+    if (found := r.nearest_interaction) is not None and found[1] <= 10.0:
+        region, distance = found
+        if axis.tier is Tier.NONE:
+            axis.tier = Tier.PREDICTED
+        named = f" ({region.partner})" if region.partner else ""
+        axis.add(
+            f"not in an interaction region, but {distance:.1f} A from one: "
+            f"{region.label()}{named}"
+        )
 
     if axis.tier is Tier.NONE:
-        axis.warn(
-            "no annotation at this position refers to a protein partner, and this "
-            "version does not retrieve co-complex structures, so whether the "
-            "residue lies in an interface is unknown. An interactome lookup would "
-            "list partners without answering that question, so it is not shown"
-        )
+        if r.interaction_regions:
+            axis.warn(
+                f"this protein has {len(r.interaction_regions)} annotated "
+                "interaction regions, listed later in the report, and this position "
+                "is in none of them. That is weak evidence of non-involvement: the "
+                "map covers what has been studied"
+            )
+        elif r.protein.subunit:
+            axis.warn(
+                "the entry describes partners for this protein but maps none of "
+                "them to a region, so there is nothing to place this residue "
+                "against. The partner description is quoted later in the report"
+            )
+        else:
+            axis.warn(
+                "no annotation refers to a protein partner anywhere in this entry, "
+                "and this version does not retrieve co-complex structures, so "
+                "whether the residue lies in an interface is unknown"
+            )
     elif not spoken:
         axis.warn(
             "an interface annotation says the residue participates in a contact; "

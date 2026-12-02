@@ -32,6 +32,9 @@ __all__ = [
     "Feature",
     "Mutagenesis",
     "Variant",
+    "InteractionRegion",
+    "INTERACTION_FEATURE_TYPES",
+    "NARROW_REGION",
     "fetch_protein",
     "ACCESSION_RE",
 ]
@@ -81,6 +84,57 @@ _CONDITIONAL = re.compile(
     r"in the presence of|together with|and in | double mutant| triple mutant",
     re.I,
 )
+
+#: Feature types that can carry an interaction annotation on the protein itself.
+#: Mutagenesis and Natural variant are deliberately absent: those describe what
+#: happens when a residue is changed, not which part of the surface is involved,
+#: and scanning them for interaction prose produces false positives. Carbonic
+#: anhydrase is the case that proves it — every apparent hit there is a mutagenesis
+#: record matching "when associated with", which refers to a second mutation.
+INTERACTION_FEATURE_TYPES = (
+    "Region",
+    "Motif",
+    "Site",
+    "Binding site",
+    "Coiled coil",
+    "Cross-link",
+    "DNA binding",
+    "Zinc finger",
+    "Domain",
+    "Repeat",
+)
+
+#: Types that imply partner involvement whatever the description says. A coiled
+#: coil mediates an interaction by definition, and a cross-link is a covalent bond
+#: to something.
+_INHERENTLY_INTERACTING = ("Coiled coil", "Cross-link")
+
+#: Prose that names a partner. Stricter than the effect-detecting pattern below:
+#: it must look like an annotation about what this region binds.
+_INTERACTION_REGION = re.compile(
+    r"interact\w*\s+with|binding\s+to|binds\s+to|required\s+for\s+(?:the\s+)?"
+    r"(?:interaction|binding|association)|homodimer|heterodimer|"
+    r"\bdimeri[sz]ation|oligomeri[sz]ation|tetrameri[sz]ation|"
+    r"complex\s+(?:formation|with)|subunit\s+interaction",
+    re.I,
+)
+
+#: The partner name itself, where the curator wrote one in a recognisable form.
+#: Gene symbols and protein names only; anything else is left unparsed so the
+#: description stands on its own.
+_PARTNER = re.compile(
+    r"(?:interaction|interacts|binding|binds|complex)\s+(?:with|to)\s+"
+    r"(?:the\s+)?([A-Za-z0-9][A-Za-z0-9_./-]{1,24})",
+    re.I,
+)
+
+#: Cross-link descriptions name the partner differently: "interchain with G-Cter in
+#: SUMO2" rather than "interaction with SUMO2".
+_PARTNER_INTERCHAIN = re.compile(r"interchain with [^)]*?\bin ([A-Za-z0-9][A-Za-z0-9_.-]{1,24})", re.I)
+
+#: An annotated region this wide is a mapped requirement, not an interface. The
+#: cut-off is a convention, stated wherever it is used.
+NARROW_REGION = 30
 
 #: Prose that indicates an effect on a binding partner rather than on the fold or
 #: the active site. Matched against curator descriptions only, never against
@@ -139,6 +193,52 @@ class Feature:
         bits = [f"{self.type} {where}"]
         if self.ligand:
             bits.append(f"ligand {self.ligand}" + (f" ({self.ligand_id})" if self.ligand_id else ""))
+        if self.description:
+            bits.append(self.description)
+        return "; ".join(bits)
+
+
+@dataclass(frozen=True, slots=True)
+class InteractionRegion:
+    """A stretch of this protein annotated as involved in binding something.
+
+    The distinction that matters most here is width. UniProt's "Interaction with
+    HIPK1" on residues 100-370 of TP53 comes from truncation and deletion
+    experiments: it says the protein needs that stretch to bind HIPK1, not that
+    every residue in it touches HIPK1. A thirty-residue region is plausibly an
+    interface; a 270-residue one is a mapped requirement. :attr:`is_narrow` makes
+    the difference explicit so the report never implies the stronger reading.
+    """
+
+    type: str
+    start: int
+    end: int
+    description: str
+    partner: str
+    eco: tuple[str, ...]
+    pubmed: tuple[str, ...]
+
+    @property
+    def width(self) -> int:
+        return self.end - self.start + 1
+
+    @property
+    def is_narrow(self) -> bool:
+        """Narrow enough that the residues in it may genuinely form the contact."""
+        return self.width <= NARROW_REGION
+
+    @property
+    def tier(self) -> Tier:
+        return best_tier(self.eco)
+
+    def covers(self, pos: int) -> bool:
+        return self.start <= pos <= self.end
+
+    def span(self) -> str:
+        return str(self.start) if self.start == self.end else f"{self.start}-{self.end}"
+
+    def label(self) -> str:
+        bits = [f"{self.type} {self.span()}"]
         if self.description:
             bits.append(self.description)
         return "; ".join(bits)
@@ -285,6 +385,8 @@ class Protein:
     mutagenesis: list[Mutagenesis] = field(default_factory=list)
     variants: list[Variant] = field(default_factory=list)
     ec_numbers: list[str] = field(default_factory=list)
+    subunit: str = ""
+    subunit_pubmed: tuple[str, ...] = ()
 
     @property
     def canonical_key(self) -> str:
@@ -335,6 +437,42 @@ class Protein:
 
     def mutagenesis_at(self, pos: int) -> list[Mutagenesis]:
         return [m for m in self.mutagenesis if m.start <= pos <= m.end]
+
+    def interaction_regions(self) -> list[InteractionRegion]:
+        """Every annotated part of this protein involved in binding a partner.
+
+        Narrowest first, because a narrow region is the more informative one and
+        the reader should meet it before a domain-sized requirement.
+        """
+        found: list[InteractionRegion] = []
+        for f in self.features:
+            if f.type not in INTERACTION_FEATURE_TYPES:
+                continue
+            inherent = f.type in _INHERENTLY_INTERACTING
+            # A binding site with no ligand named is a contact with something that
+            # is not a small molecule, which in practice means a protein.
+            protein_binding_site = f.type == "Binding site" and not f.ligand
+            if not (
+                inherent
+                or protein_binding_site
+                or _INTERACTION_REGION.search(f.description)
+            ):
+                continue
+            match = _PARTNER.search(f.description) or _PARTNER_INTERCHAIN.search(
+                f.description
+            )
+            found.append(
+                InteractionRegion(
+                    type=f.type,
+                    start=f.start,
+                    end=f.end,
+                    description=f.description,
+                    partner=match.group(1) if match else "",
+                    eco=f.eco,
+                    pubmed=f.pubmed,
+                )
+            )
+        return sorted(found, key=lambda r: (r.width, r.start))
 
     def variants_at(self, pos: int) -> list[Variant]:
         return [v for v in self.variants if v.position == pos]
@@ -514,6 +652,22 @@ def _build(payload: dict[str, Any]) -> Protein:
         elif (f := _parse_feature(raw)) is not None:
             features.append(f)
 
+    subunit = ""
+    subunit_pubmed: tuple[str, ...] = ()
+    for comment in payload.get("comments") or ():
+        if comment.get("commentType") != "SUBUNIT":
+            continue
+        texts = comment.get("texts") or []
+        if not texts:
+            continue
+        subunit = str(texts[0].get("value") or "")
+        subunit_pubmed = tuple(
+            str(ev["id"])
+            for ev in (texts[0].get("evidences") or ())
+            if ev.get("source") in ("PubMed", "Pubmed") and ev.get("id")
+        )
+        break
+
     ec: list[str] = []
     for entry in recommended.get("ecNumbers") or ():
         if value := entry.get("value"):
@@ -538,4 +692,6 @@ def _build(payload: dict[str, Any]) -> Protein:
         mutagenesis=mutagenesis,
         variants=variants,
         ec_numbers=ec,
+        subunit=subunit,
+        subunit_pubmed=subunit_pubmed,
     )

@@ -47,7 +47,7 @@ Read with:
 
 **Not assessed.** There was no evidence to work from.
 
-- no annotation at this position refers to a protein partner, and this version does not retrieve co-complex structures, so whether the residue lies in an interface is unknown. An interactome lookup would list partners without answering that question, so it is not shown
+- the entry describes partners for this protein but maps none of them to a region, so there is nothing to place this residue against. The partner description is quoted later in the report
 
 ## 4. Effect on post-translational modification
 
@@ -62,6 +62,14 @@ Read with:
 - markedly more hydrophobic (Kyte-Doolittle +5.3)
 
 These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle hydropathy), not predictions. They describe the swap, and on their own they say nothing about whether this protein tolerates it.
+
+## Interaction surface of this protein
+
+**No interaction region is mapped on this protein**, although the entry does describe partners. Nothing can be said about whether position 87 is involved in any of them.
+
+UniProt's own description of this protein's partners:
+
+> Forms a cylinder of 14 subunits composed of two heptameric rings stacked back-to-back (PubMed:1361169, PubMed:15327959, PubMed:7935790, PubMed:8846220, PubMed:9285585). Interacts with the co-chaperonin GroES (PubMed:1361169, PubMed:25174333, PubMed:7638600, PubMed:7638601, PubMed:8618836, PubMed:8663256, PubMed:9285585). Can form asymmetrical complexes, composed of one GroEL and one GroES, and symmetrical complexes, formed between one GroEL and two GroES oligomers (PubMed:1361169, PubMed:25174333, PubMed:7638600, PubMed:7638601, PubMed:8618836, PubMed:8663256). [...] (PMID:1361169, PMID:15327959, PMID:25174333, PMID:25912285, PMID:7638600, PMID:7638601)
 
 ## Evolutionary constraint
 
@@ -96,7 +104,7 @@ Which one to use depends on your **expression host**, not on this protein's own 
 - **Stability in kcal/mol.** No ddG is reported. That number belongs to ThermoMPNN or FoldX, and inventing one would be worse than omitting it.
 - **Deep mutational scanning.** No DMS-calibrated fitness estimate is computed. Conservation across homologues is reported instead, which is a weaker and differently biased signal.
 - **Pathogenicity.** No clinical interpretation is offered. For human variants use ClinVar and a calibrated predictor; ProtVar already assembles both.
-- **Interface energetics.** Whether a residue sits in a protein-protein interface needs co-complex structures, which this version does not retrieve.
+- **Interface energetics.** The interaction section says whether the residue is in or near an annotated region. It does not say what changing it costs the partner: that needs co-complex structures and SKEMPI-calibrated prediction, neither of which this version runs.
 - **Splicing and mRNA effects.** Not modelled, including for synonymous changes.
 - **The literature.** No publication search was run. UniProt's mutagenesis records are a shortcut that exists for some proteins and not others: in a thirteen-protein test, four had none at all, so their absence here means nothing.
 
@@ -108,5 +116,5 @@ Which one to use depends on your **expression host**, not on this protein's own 
 ## Reproducibility
 
 - Sequence pinned as `P0A6F5.2:CD3A0FB505F74AD1` (accession, sequence version, CRC64 checksum). A report generated against a different sequence version is not comparable with this one.
-- mutandis 0.1.0, generated 2026-12-02 22:38 UTC.
+- mutandis 0.1.0, generated 2026-12-02 22:44 UTC.
 - Data licences differ from this tool's licence. See NOTICE.md.

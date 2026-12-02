@@ -49,10 +49,12 @@ Read with:
 **Evidence tier: observed** - this exact substitution is recorded in a population, often with a disease association. Strong evidence that the residue matters, and no evidence at all about the molecular mechanism.
 
 - the record for this exact substitution names an interaction effect: "in ALS10; triggers mitochondrial DNA release into the cytosol, which is then detected by CGAS, leading to activation of the cGAS-STING pathway and autoinflammation; slight reduction in interaction with PPIA/CYPA; dbSNP:rs80356726"
+- the position falls in residues 216-414, which the entry records as required for binding UBQLN2. That region is 199 residues wide, so it maps a requirement rather than an interface
 
 Read with:
 
 - that is a measured effect on the named partner only. It says nothing about the protein's other partners, and no interface geometry was computed to check whether the residue contacts them
+- a region wider than 30 residues usually comes from truncation or deletion experiments. It says the protein needs that stretch to bind, not that this residue touches the partner
 
 ## 4. Effect on post-translational modification
 
@@ -69,6 +71,35 @@ Read with:
 - chemically moderate (BLOSUM62 +0)
 
 These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle hydropathy), not predictions. They describe the swap, and on their own they say nothing about whether this protein tolerates it.
+
+## Interaction surface of this protein
+
+7 regions of this protein are annotated as involved in binding something; 6 of them are 30 residues or fewer.
+
+```
+...........####...........#....======#=======X==============
+1                                                       414
+```
+
+`X` is position 315. `#` marks a narrow region, `=` a wide one, `.` unannotated. Each column covers several residues, so read it for position relative to the regions, not for residue boundaries.
+
+| Residues | Width | Partner | Reading | Evidence | Here? |
+|---|---|---|---|---|---|
+| 216-414 | 199 | UBQLN2 | mapped requirement | experimental | **yes** |
+| 79 | 1 | SUMO2 | plausible contact | structural |  |
+| 84 | 1 | SUMO2 | plausible contact | structural |  |
+| 95 | 1 | SUMO2 | plausible contact | structural |  |
+| 102 | 1 | SUMO2 | plausible contact | structural |  |
+| 181 | 1 | SUMO2 | plausible contact | structural |  |
+| 263 | 1 | SUMO2 | plausible contact | structural |  |
+
+**Position 315 falls in: 216-414 (199 residues).**
+
+A region wider than 30 residues is read as a mapped requirement rather than an interface. Those annotations usually come from truncation or deletion experiments, which show the protein needs that stretch to bind without showing which residues make the contact. Treat a hit in a wide region as a reason to look, not as a finding.
+
+UniProt's own description of this protein's partners:
+
+> Homodimer (PubMed:20043239, PubMed:24464995). Homooligomer (via its N-terminal domain) (PubMed:28663553, PubMed:29438978). Interacts with BRDT (By similarity). Binds specifically to pyrimidine-rich motifs of TAR DNA and to single stranded TG repeated sequences. Binds to RNA, specifically to UG repeated sequences with a minimum of six contiguous repeats. Interacts with ATXN2; the interaction is RNA-dependent (PubMed:20740007). Interacts with MATR3 (PubMed:24686783). Interacts with UBQLN2 (PubMed:23541532). Interacts with HNRNPA2B1 (PubMed:19429692). Interacts with ZNF106 (By similarity). [...] (PMID:11470789, PMID:19429692, PMID:20043239, PMID:20740007, PMID:23541532, PMID:24464995)
 
 ## Evolutionary constraint
 
@@ -104,7 +135,7 @@ Which one to use depends on your **expression host**, not on this protein's own 
 - **Stability in kcal/mol.** No ddG is reported. That number belongs to ThermoMPNN or FoldX, and inventing one would be worse than omitting it.
 - **Deep mutational scanning.** No DMS-calibrated fitness estimate is computed. Conservation across homologues is reported instead, which is a weaker and differently biased signal.
 - **Pathogenicity.** No clinical interpretation is offered. For human variants use ClinVar and a calibrated predictor; ProtVar already assembles both.
-- **Interface energetics.** Whether a residue sits in a protein-protein interface needs co-complex structures, which this version does not retrieve.
+- **Interface energetics.** The interaction section says whether the residue is in or near an annotated region. It does not say what changing it costs the partner: that needs co-complex structures and SKEMPI-calibrated prediction, neither of which this version runs.
 - **Splicing and mRNA effects.** Not modelled, including for synonymous changes.
 - **The literature.** No publication search was run. UniProt's mutagenesis records are a shortcut that exists for some proteins and not others: in a thirteen-protein test, four had none at all, so their absence here means nothing.
 
@@ -116,5 +147,5 @@ Which one to use depends on your **expression host**, not on this protein's own 
 ## Reproducibility
 
 - Sequence pinned as `Q13148.1:8E09A1206FB4EF4A` (accession, sequence version, CRC64 checksum). A report generated against a different sequence version is not comparable with this one.
-- mutandis 0.1.0, generated 2026-12-02 22:38 UTC.
+- mutandis 0.1.0, generated 2026-12-02 22:44 UTC.
 - Data licences differ from this tool's licence. See NOTICE.md.
