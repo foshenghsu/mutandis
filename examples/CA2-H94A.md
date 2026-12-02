@@ -124,7 +124,7 @@ Which one to use depends on your **expression host**, not on this protein's own 
 - **Pathogenicity.** No clinical interpretation is offered. For human variants use ClinVar and a calibrated predictor; ProtVar already assembles both.
 - **Interface energetics.** The interaction section says whether the residue is in or near an annotated region. It does not say what changing it costs the partner: that needs co-complex structures and SKEMPI-calibrated prediction, neither of which this version runs.
 - **Splicing and mRNA effects.** Not modelled, including for synonymous changes.
-- **The literature.** No publication search was run. UniProt's mutagenesis records are a shortcut that exists for some proteins and not others: in a thirteen-protein test, four had none at all, so their absence here means nothing.
+- **The literature.** No publication search was run (pass --literature). UniProt's mutagenesis records are a shortcut that exists for some proteins and not others: in a thirteen-protein test, four had none at all, so their absence here means nothing.
 
 ## Sources
 
@@ -134,5 +134,5 @@ Which one to use depends on your **expression host**, not on this protein's own 
 ## Reproducibility
 
 - Sequence pinned as `P00918.2:2EC2BB7548F10558` (accession, sequence version, CRC64 checksum). A report generated against a different sequence version is not comparable with this one.
-- mutandis 0.1.0, generated 2026-12-02 22:44 UTC.
+- mutandis 0.1.0, generated 2026-12-02 23:18 UTC.
 - Data licences differ from this tool's licence. See NOTICE.md.

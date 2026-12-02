@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from mutandis import __version__, codon
 from mutandis.assess import Assessment
 from mutandis.evidence import Tier, describe_tier
+from mutandis.literature import Literature
 from mutandis.sources import citation_for
 from mutandis.uniprot import NARROW_REGION, InteractionRegion
 
@@ -31,6 +32,7 @@ _AXIS_TITLES = {
 
 _TIER_BADGE = {
     Tier.DIRECT: "measured for this substitution",
+    Tier.REPORTED: "reported in a paper, machine-extracted",
     Tier.OBSERVED: "observed in a population",
     Tier.EXPERIMENTAL: "experimental, this protein",
     Tier.STRUCTURAL: "from structure",
@@ -98,6 +100,11 @@ def render(a: Assessment) -> str:
             for caveat in axis.caveats:
                 w(f"- {caveat}")
             w("")
+
+    if a.literature is not None:
+        for line in _literature_section(a):
+            w(line)
+        w("")
 
     w("## Chemistry of the substitution")
     w("")
@@ -252,6 +259,11 @@ def render(a: Assessment) -> str:
     w(f"- Sequence pinned as `{a.canonical_key}` (accession, sequence version, "
       "CRC64 checksum). A report generated against a different sequence version is "
       "not comparable with this one.")
+    if (lit := a.literature) is not None and lit.ran:
+        w(f"- Literature claims extracted by `{lit.model}`. Extraction is cached on "
+          "the paper, the residue, the model and a hash of the text that was read, "
+          "so the same report regenerates the same claims. A different model, or a "
+          "paper that gains a full text, will give different ones.")
     w(f"- mutandis {__version__}, generated "
       f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}.")
     w("- Data licences differ from this tool's licence. See NOTICE.md.")
@@ -406,6 +418,11 @@ def _headline(a: Assessment) -> str:
     if func.tier is Tier.DIRECT:
         return ("**This substitution has been made and measured.** The result is in "
                 "section 1. Everything else in this report is secondary to it.")
+    if func.tier is Tier.REPORTED:
+        return ("**A paper says this substitution has been made and measured, but no "
+                "curator has recorded it.** The sentence a language model found is "
+                "quoted in full under \"Reported in the literature\". Read it before "
+                "you rely on it: that step was not done by a person.")
     if func.tier is Tier.OBSERVED:
         return ("**This exact substitution is recorded in people.** That is strong "
                 "evidence the residue matters and no evidence about how. Section 1 "
@@ -455,13 +472,149 @@ def _not_assessed(a: Assessment) -> list[str]:
         "the partner: that needs co-complex structures and SKEMPI-calibrated "
         "prediction, neither of which this version runs.",
         "**Splicing and mRNA effects.** Not modelled, including for synonymous changes.",
-        "**The literature.** No publication search was run. UniProt's mutagenesis "
-        "records are a shortcut that exists for some proteins and not others: in a "
-        "thirteen-protein test, four had none at all, so their absence here means "
-        "nothing.",
     ]
+    if a.literature is None:
+        lines.append(
+            "**The literature.** No publication search was run (pass --literature). "
+            "UniProt's mutagenesis records are a shortcut that exists for some "
+            "proteins and not others: in a thirteen-protein test, four had none at "
+            "all, so their absence here means nothing."
+        )
+    elif not a.literature.ran:
+        lines.append(
+            f"**The literature.** The search was asked for but did not run: "
+            f"{a.literature.skipped}."
+        )
+    else:
+        lines.append(
+            "**The rest of the literature.** Only the papers listed above were read, "
+            "ranked by a keyword search. A paper that discusses this residue without "
+            "naming it in the way the query expected was not seen."
+        )
     if a.structure is None:
         lines.append(
             "**All structural geometry**, because no model was available for this entry."
         )
     return lines
+
+
+#: Which axis a literature claim is filed under, in report order.
+_LIT_SECTIONS = (
+    ("function", "Function"),
+    ("structure", "Structure"),
+    ("interaction", "Protein-protein interactions"),
+    ("modification", "Post-translational modification"),
+    ("clinical", "Clinical and population reports"),
+)
+
+
+def _plural(n: int, noun: str) -> str:
+    """"1 paper" or "4 papers". The verb belongs to the sentence, not here."""
+    return f"1 {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _was(n: int) -> str:
+    return "was" if n == 1 else "were"
+
+
+def _literature_section(a: Assessment) -> list[str]:
+    """What papers say, with the sentence that says it.
+
+    The quote is the point of this section, so it is rendered as a block quote and
+    the model's one-line reading sits above it rather than replacing it. A reader who
+    trusts nothing else here can still read the sentences and judge for themselves,
+    which is the only form in which machine extraction belongs in a report like this.
+    """
+    lit = a.literature
+    out: list[str] = ["## Reported in the literature", ""]
+    if lit is None:
+        return out
+
+    if not lit.ran:
+        out.append(f"Not available: {lit.skipped}.")
+        return out
+
+    if not lit.claims:
+        out.append(
+            f"`{lit.model}` read {_plural(lit.considered, 'paper')} and found "
+            f"nothing it could "
+            f"quote about {a.substitution.wt}{a.substitution.pos}. "
+            + (f"{_plural(lit.discarded, 'candidate claim')} "
+               f"{_was(lit.discarded)} discarded for want of a quote that matched "
+               "the retrieved text. " if lit.discarded else "")
+            + "An empty result here is common and means only that the keyword search "
+            "and the extractor between them found nothing, not that nothing is "
+            "published."
+        )
+        out.append("")
+        out.extend(_literature_queries(lit))
+        return out
+
+    full, abstracts = lit.full_text_read, lit.considered - lit.full_text_read
+    depths = ", ".join(
+        part for part in (
+            f"{full} as full text" if full else "",
+            f"{abstracts} as abstracts" if abstracts else "",
+        ) if part
+    )
+    out.append(
+        f"> **Machine-extracted. The quotes are the evidence.** `{lit.model}` read "
+        f"{_plural(lit.considered, 'paper')} ({depths}) and "
+        f"{_plural(len(lit.claims), 'claim')} survived. Every one carries a sentence "
+        f"that was checked, character for character, against the text actually "
+        f"retrieved; "
+        + (f"{_plural(lit.discarded, 'claim')} {_was(lit.discarded)} discarded "
+           "because the quote could not be found. "
+           if lit.discarded else "none were discarded. ")
+        + "No curator has seen any of this. The one-line reading is the model's "
+        "paraphrase; the block quote is the paper."
+    )
+    out.append("")
+
+    for axis, title in _LIT_SECTIONS:
+        claims = lit.for_axis(axis)
+        if not claims:
+            continue
+        out.append(f"### {title}")
+        out.append("")
+        for claim in sorted(claims, key=lambda c: c.scope != "this_substitution"):
+            out.append(
+                f"- **{claim.scope_phrase}.** {claim.finding} "
+                f"([PMID:{claim.pmid}]({claim.url}), read as {claim.depth})"
+            )
+            out.append("")
+            out.append(f"  > {claim.quote}")
+            out.append("")
+
+    if lit.discard_notes:
+        out.append("What was thrown away:")
+        out.append("")
+        for note in lit.discard_notes[:10]:
+            out.append(f"- {note}")
+        out.append("")
+        out.append(
+            "A discarded claim is deleted, not downgraded. If the model cannot point "
+            "at the sentence, there is nothing to weigh."
+        )
+        out.append("")
+
+    out.extend(_literature_queries(lit))
+    return out
+
+
+def _literature_queries(lit: Literature) -> list[str]:
+    """What was searched, so a reader can judge the papers that came back."""
+    runs = lit.queries
+    if not runs:
+        return []
+    out = ["What was searched, in falling order of precision:", ""]
+    out.append("| Query | Papers in Europe PMC | Read here |")
+    out.append("|---|---|---|")
+    for run in runs:
+        out.append(f"| {run.label} | {run.hits} | {run.contributed} |")
+    out.append("")
+    out.append(
+        "Abstracts are read for everything and full text only for the open-access "
+        "subset, through the Europe PMC API. See NOTICE.md, standing rule 3."
+    )
+    return out

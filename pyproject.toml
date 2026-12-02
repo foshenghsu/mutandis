@@ -24,6 +24,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The literature step is the only part that calls a language model, and the only
+# part that needs a key. Everything else runs without this extra installed.
+literature = ["anthropic>=2.0"]
 dev = ["pytest>=7.4", "mypy>=1.8", "types-requests"]
 
 [project.scripts]

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from mutandis import __version__, notation
 from mutandis.assess import assess
+from mutandis.literature import DEFAULT_MODEL, MAX_PAPERS
 from mutandis.net import Fetcher, FetchError, NotFound, default_cache_dir
 from mutandis.primers import TemplateError, read_fasta
 from mutandis.report import render
@@ -68,6 +69,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-structure",
         action="store_true",
         help="skip the AlphaFold model (faster, and the only network call of any size)",
+    )
+    parser.add_argument(
+        "--literature",
+        action="store_true",
+        help="read papers from Europe PMC and extract cited claims with a language "
+        "model. Off by default: it needs ANTHROPIC_API_KEY and it costs money per "
+        "run. Every claim it reports carries a verbatim quote, and the rest of the "
+        "report is unaffected by it",
+    )
+    parser.add_argument(
+        "--literature-model",
+        default=DEFAULT_MODEL,
+        metavar="ID",
+        help=f"model used to read the papers (default: {DEFAULT_MODEL}). A cheaper "
+        "model is a reasonable choice for a wide first pass; the report always "
+        "names which one ran",
+    )
+    parser.add_argument(
+        "--papers",
+        type=int,
+        default=MAX_PAPERS,
+        metavar="N",
+        help=f"papers to read when --literature is on (default: {MAX_PAPERS}). "
+        "One request each, so this is the cost dial",
     )
     parser.add_argument(
         "--offline",
@@ -172,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
             use_structure=not args.no_structure,
             use_conservation=not args.no_conservation,
             template=template,
+            use_literature=args.literature,
+            literature_model=args.literature_model,
+            literature_papers=args.papers,
         )
     except FetchError as exc:
         print(f"mutandis: {exc}", file=sys.stderr)

@@ -25,6 +25,7 @@ from mutandis import chemistry
 from mutandis.conservation import Conservation
 from mutandis.conservation import compute as compute_conservation
 from mutandis.evidence import AxisConfidence, Tier
+from mutandis.literature import DEFAULT_MODEL, MAX_PAPERS, Literature, assemble
 from mutandis.net import Fetcher, NotFound
 from mutandis.notation import Substitution
 from mutandis.primers import (
@@ -118,6 +119,9 @@ class Assessment:
     interaction_here: list[InteractionRegion] = field(default_factory=list)
     #: Closest narrow interaction region in 3D, when a model is available.
     nearest_interaction: tuple[InteractionRegion, float] | None = None
+    #: Claims extracted from papers by a language model, each carrying a quote
+    #: that was checked against the retrieved text. ``None`` when not asked for.
+    literature: Literature | None = None
     axes: dict[str, AxisConfidence] = field(default_factory=dict)
     sources: set[str] = field(default_factory=set)
 
@@ -137,6 +141,9 @@ def assess(
     use_structure: bool = True,
     use_conservation: bool = True,
     template: str | None = None,
+    use_literature: bool = False,
+    literature_model: str = DEFAULT_MODEL,
+    literature_papers: int = MAX_PAPERS,
 ) -> Assessment:
     """Build an assessment. Retrieval failures degrade an axis, never the whole run."""
     result = Assessment(
@@ -209,10 +216,23 @@ def assess(
     if result.structure is not None:
         result.nearest_interaction = _nearest_interaction(result)
 
+    if use_literature:
+        try:
+            result.literature = assemble(
+                fetcher, protein, sub,
+                model=literature_model, limit=literature_papers,
+            )
+        except Exception as exc:  # a failed read must not lose the rest of the report
+            result.literature = Literature(
+                model=literature_model,
+                skipped=f"the literature step failed: {exc}",
+            )
+
     result.axes["function"] = _function_axis(result)
     result.axes["structure"] = _structure_axis(result)
     result.axes["interactions"] = _interaction_axis(result)
     result.axes["ptm"] = _ptm_axis(result)
+    _merge_literature(result)
     if template:
         try:
             codon_start, strand = locate_codon(template, protein.sequence, sub.pos)
@@ -255,6 +275,14 @@ def _bottom_line(r: Assessment) -> str:
         return (
             f"Measured. {record.description.rstrip('.')} "
             f"({', '.join('PMID:' + p for p in record.pubmed) or 'no citation'})."
+        )
+
+    if (lit := r.literature) is not None and (reported := lit.on_substitution()):
+        claim = reported[0]
+        return (
+            f"Reported, not curated. A paper says: {claim.finding.rstrip('.')} "
+            f"(PMID:{claim.pmid}). A language model found that sentence, so read the "
+            "quote under \"Reported in the literature\" before relying on it."
         )
 
     if r.variant_here:
@@ -872,3 +900,46 @@ def _ptm_axis(r: Assessment) -> AxisConfidence:
         )
 
     return axis
+
+
+#: Literature axes to assessment axes. ``clinical`` maps to nothing on purpose: that
+#: a variant appears in patients is the business of UniProt's population records, and
+#: routing it into the function axis would dress an observation up as a mechanism.
+_LIT_AXIS = {
+    "function": "function",
+    "structure": "structure",
+    "interaction": "interactions",
+    "modification": "ptm",
+}
+
+
+def _merge_literature(r: Assessment) -> None:
+    """Fold extracted claims into the axes, after the curated evidence is settled.
+
+    Runs as a post-pass rather than inside each axis builder so that the curated
+    reasoning is never interleaved with the extracted kind, and so that deleting the
+    literature module leaves the axes exactly as they were.
+
+    A claim only raises an axis to :attr:`Tier.REPORTED`, and only when it concerns
+    this exact substitution and the axis is currently weaker than that. It never
+    lowers an axis, and it never overrides a curator.
+    """
+    lit = r.literature
+    if lit is None or not lit.ran:
+        return
+    for claim in lit.claims:
+        name = _LIT_AXIS.get(claim.axis)
+        if name is None or name not in r.axes:
+            continue
+        axis = r.axes[name]
+        axis.add(
+            f"Extracted from a paper, not from a curator: {claim.finding.rstrip('.')} "
+            f"(PMID:{claim.pmid}, {claim.scope_phrase})"
+        )
+        if claim.tier is Tier.REPORTED and claim.tier.rank < axis.tier.rank:
+            axis.tier = Tier.REPORTED
+            axis.warn(
+                "this axis rests on a sentence a language model picked out of a "
+                "paper. The sentence is quoted in full and was checked against the "
+                "retrieved text, but nobody has curated it. Read it before you act"
+            )

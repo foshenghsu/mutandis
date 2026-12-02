@@ -70,6 +70,47 @@ names the gap rather than filling it. The "Not assessed" section of every report
 is not an apology — it is the part that stops the output being read as more than
 it is.
 
+## Where the language model is, and what it is not allowed to do
+
+UniProt is excellent and incomplete. A curator reads a fraction of what is
+published, and the fraction is smallest for exactly the proteins that have no
+model-organism community behind them. That gap is not a database failure — it is
+what curation costs. A model can read the papers the curator did not get to.
+
+So `--literature` searches Europe PMC for papers that name this protein and this
+residue, and has a model read each one and report what it says. The step is off by
+default, needs your own API key, and costs money per run. Four rules are enforced in
+code rather than asked for in a prompt:
+
+**No claim survives without a verbatim quote that is really in the text.** The quote
+is checked as a substring of the exact string the model was given, forgiving
+whitespace, a handful of unicode dashes, and case, and nothing else. A reworded
+sentence fails. An invented number fails. A claim whose quote cannot be found is
+discarded, not downgraded, and the report says how many were thrown away.
+
+**The model never grades its own evidence.** It picks an axis and a scope from fixed
+lists it cannot extend. The tier is assigned by the tool: `reported`, which ranks
+below UniProt's `direct`, because a curator reading a paper is more reliable than an
+extractor reading one. A claim only counts towards the tier when the paper concerns
+this exact substitution. "This residue matters" is shown, and does not become
+"this change matters".
+
+**One paper per request.** The model is never asked to summarise across papers, rank
+them, or reach a verdict. It does not write the bottom line and it does not say
+whether to make the mutation.
+
+**Everything it produces is marked as its own.** Extracted claims are rendered apart
+from curated ones, under their own heading, with the quote as a block quote and the
+model's one-line reading above it. The report names the model that ran.
+
+The architecture enforces the same separation. `literature.py` imports the core and
+nothing in the core imports it. Delete the file and the tool still runs, with no API
+key and no call to anyone. The deterministic assessment is the product; this adds a
+layer of cited quotation on top of it.
+
+What it is deliberately not: there is no AI-generated score, no model-predicted
+structure, no chat interface over the report, and no model-written verdict.
+
 ## What it answers
 
 | Question | How |
@@ -79,6 +120,7 @@ it is.
 | Does it affect protein-protein interactions? | Curator statements naming a partner. Declined when there are none, rather than guessed |
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
 | How constrained is the position? | Aligns the UniRef50 cluster's members to this protein and reports what they carry here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
+| What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim it reports carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
 | How do I build it? | Site-directed mutagenesis primers designed against **your** template, with Tm, GC and the things that would make them fail |
 
 ## A worked example
@@ -142,6 +184,20 @@ mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow 
 mutandis --sources                    # every data source and its licence
 ```
 
+To read the literature, pass `--literature` and set `ANTHROPIC_API_KEY`:
+
+```bash
+export ANTHROPIC_API_KEY=...
+mutandis P0A6F5 D87A --literature                          # read 8 papers
+mutandis P0A6F5 D87A --literature --papers 3               # read fewer, spend less
+mutandis P0A6F5 D87A --literature --literature-model claude-haiku-5-5
+```
+
+Extraction is cached on the paper, the residue, the model and a hash of the text that
+was read, so regenerating a report does not pay for it twice and gives the same
+claims. A different model will give different ones, which is why the report names it.
+Install the extra with `pip install -e '.[literature]'`.
+
 For primers, pass your construct:
 
 ```bash
@@ -202,11 +258,24 @@ could appear to do and deliberately does not.
 - **No deep-mutational-scan or DMS-calibrated fitness estimate.**
 - **No interface energetics.** Whether a residue lies in a protein-protein
   interface needs co-complex structures, which this version does not fetch.
-- **No literature search.** UniProt's mutagenesis records are a shortcut that
-  exists for some proteins and not others. In a thirteen-protein test, four had
-  none at all — including every bacterial type III secretion protein tested — so
-  their absence in a report means nothing. A real literature path is the next
-  feature, not an optional extra.
+- **The literature step guarantees the sentence, not the reading of it.** The quote
+  check proves the sentence is really in the paper. It does not prove the model
+  understood it. A real sentence can be paraphrased wrongly — the commonest way
+  would be to read a result for one construct as a result for another — so the quote
+  is printed in full and the paraphrase sits above it, where you can disagree with
+  it. Treat the step as a reading list with the relevant sentences pulled out, not as
+  a finding.
+- **Its recall depends on a keyword search.** Papers are found by name and residue
+  notation. A paper that discusses the residue without naming it the way the query
+  expected is not seen, and the report prints each query with its hit count so you
+  can judge how wide the net was. Where the search falls through to matching the
+  residue alone, it can return papers about a same-numbered residue in an unrelated
+  protein; the model is told to return nothing for those, and that instruction is a
+  mitigation rather than a guarantee.
+- **UniProt's mutagenesis records are a shortcut that exists for some proteins and
+  not others.** In a thirteen-protein test, four had none at all — including every
+  bacterial type III secretion protein tested — so their absence in a report means
+  nothing. That is the gap `--literature` is for.
 - **No splicing or mRNA modelling,** including for synonymous changes.
 - **No reverse design mode.** Asking "which mutation would silence this enzyme?"
   is tractable for silencing and much harder for enhancing; neither is implemented.
@@ -229,8 +298,14 @@ withholds any download right absent a written agreement, and COSMIC forbids ever
 licensee from using its data to train AI models.
 
 Two standing rules hold regardless: restricted data is used for retrieval only and
-never for training, and nothing is vendored into this repository. See
-[NOTICE.md](NOTICE.md) for every source, its licence, and who qualifies.
+never for training, and nothing is vendored into this repository.
+
+`--literature` sends retrieved article text to a language model for inference. The
+step is off by default and uses your own key. Per-article licences in the
+open-access subset differ and some are CC BY-NC, so a commercial user has a question
+to answer that an academic user does not, and retention and training terms are your
+provider's rather than this tool's. See [NOTICE.md](NOTICE.md) for every source, its
+licence, who qualifies, and that rule in full.
 
 ## Project layout
 
@@ -242,6 +317,9 @@ src/mutandis/
   conservation.py homologue retrieval and per-position constraint
   primers.py     reading-frame search and site-directed mutagenesis design
   chemistry.py   BLOSUM62, volumes, hydropathy — published constants
+  literature.py  Europe PMC retrieval and quote-checked extraction — the only
+                 module that calls a language model, and a leaf: it imports the
+                 core and nothing in the core imports it
   evidence.py    ECO codes to evidence tiers; per-axis confidence
   assess.py      the four questions, answered separately, plus the bottom line
   report.py      markdown rendering; computes nothing

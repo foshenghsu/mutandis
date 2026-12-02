@@ -2,13 +2,18 @@
 
 Status: scoping document, and the design record for the code that now exists.
 
-> **Revision 3 — the MVP is built.** A working first slice is in this repository: see
-> [README.md](README.md). It covers the forward assessment across all four questions for any
-> organism, with evidence tiers, sequence verification and AlphaFold geometry. What it does *not*
-> do is listed honestly in the README's limitations section and in every report it generates; the
-> largest real gaps against section 12 are conservation scoring, a literature path, and the
-> reverse design mode. Sections 3, 4.3, 6 and 10 below describe the intended end state, not the
-> current code.
+> **Revision 3 — the MVP is built, and has outgrown this document in two places.** A working
+> tool is in this repository: see [README.md](README.md). It covers the forward assessment across
+> all four questions for any organism, with evidence tiers, sequence verification, AlphaFold
+> geometry, conservation across the UniRef50 cluster, the protein's own interaction surface, and
+> site-directed mutagenesis primers against your construct. Two things section 12 asked for and
+> did not expect this early are done: **conservation scoring** is in, and so is the
+> **literature path** — `--literature` searches Europe PMC and has a language model read what
+> comes back, with every claim carrying a verbatim quote that is checked against the retrieved
+> text and discarded if it is not there. The remaining real gap against section 12 is the
+> **reverse design mode**. What the tool does not do is listed in the README's limitations
+> section and in every report it generates. Sections 3, 4.3, 6 and 10 below describe the intended
+> end state, not the current code.
 
 > **Revision 2 — what moved, so you need not re-read all of it.** Two premises changed after the first draft.
 > **(a) This is research-use-only, not a commercial product.** That reopens most of the licence analysis, but less cleanly than it sounds: see the reframe at the head of section 8, the rewritten 8.1–8.3, and the revised third finding in section 1.

@@ -73,7 +73,17 @@ These are not integrated and will not be. Research use does not clear either of 
    services, and only over the open-access subset, where per-article licences differ. Bulk
    downloading from the main site is prohibited on copyright grounds, which research use does not
    clear. This tool reads abstracts for everything and full text only for the open-access subset.
-4. **Zoogle / Arcadia Science** is not integrated. If it is added later, use the published dataset
+4. **Text retrieved from Europe PMC is sent to a language model for inference when,
+   and only when, you pass `--literature`.** The step is off by default and needs your
+   own API key. Three things follow from that, and they are yours to weigh:
+   per-article licences in the open-access subset differ, and some are CC BY-NC, so a
+   commercial user has a question to answer that an academic user does not;
+   abstracts of closed-access papers are retrieved through the Europe PMC API, as its
+   terms require, and the text of one is sent to your model provider; and retention
+   and training terms are the provider's, not this tool's, so read them before
+   running the step on anything you consider restricted. This tool trains nothing and
+   sends nothing anywhere else. The report names the model that ran.
+5. **Zoogle / Arcadia Science** is not integrated. If it is added later, use the published dataset
    under its own licence and do not scrape the web portal: Arcadia's site terms grant only
    "personal, noncommercial use" and restrict building a "similar or competitive" service.
 
