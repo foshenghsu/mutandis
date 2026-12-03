@@ -699,16 +699,14 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
                     f"a {dis.basis} disordered region here{where}. The low score is "
                     "the disorder itself, not a poor model, so there is no local "
                     "fold for this substitution to disrupt. That is not the same as "
-                    "tolerated: what the region binds, and the chemistry it runs "
-                    "on, are reported under Disordered-region context"
+                    "tolerated: see Disordered-region context"
                 )
                 axis.tier = (
                     Tier.EXPERIMENTAL if dis.basis == "curated" else Tier.PREDICTED
                 )
                 neutralish.append(
                     f"the position is in a {dis.basis} disordered region{where}, so "
-                    "the structural question is not the one that decides this "
-                    "substitution"
+                    "the fold is not what decides this substitution"
                 )
             else:
                 axis.warn(
@@ -872,21 +870,21 @@ def _interaction_axis(r: Assessment) -> AxisConfidence:
         if restricted := element.restricted_sources:
             axis.warn(
                 f"that region comes from {', '.join(restricted)}, whose terms are "
-                "non-commercial. Check them before using this line in commercial work"
+                "non-commercial"
             )
 
     if (dis := r.disorder) is not None and dis.curated_binding:
         if dis.mode == "folds on binding":
             axis.warn(
-                "the region folds when it binds, so it behaves locally like a "
-                "domain and a single residue in it can carry the contact. That is "
-                "the case where a substitution in disorder is most likely to matter"
+                "the region folds when it binds, so a single residue in it can "
+                "carry the contact. That is the case where a substitution in "
+                "disorder is most likely to matter"
             )
         elif dis.mode == "stays disordered while bound":
             axis.warn(
                 "the region stays disordered while bound, so the contact is spread "
-                "over many residues. A single substitution there is more likely to "
-                "be absorbed than one in a region that folds on binding"
+                "over many residues and a single substitution is more likely to be "
+                "absorbed"
             )
         else:
             axis.warn(

@@ -116,8 +116,8 @@ def render(a: Assessment) -> str:
           "charge and hydropathy.")
     w("")
     w("These are published constants (BLOSUM62; Zamyatnin volumes; Kyte-Doolittle "
-      "hydropathy), not predictions. They describe the swap, and on their own they "
-      "say nothing about whether this protein tolerates it.")
+      "hydropathy), not predictions. They describe the swap, not whether this "
+      "protein tolerates it.")
     w("")
 
     w("## Interaction surface of this protein")
@@ -147,17 +147,16 @@ def render(a: Assessment) -> str:
           f"invariant at 100%, highly conserved at {int(100 * 0.9)}%, conserved at "
           f"{int(100 * 0.7)}%, variable below that.")
         w("")
-        w("This is a star alignment anchored on this protein, not a curated multiple "
-          "alignment, and it reflects which organisms have been sequenced. Treat a "
-          "small or taxonomically narrow cluster with suspicion.")
+        w("This is a star alignment anchored on this protein, not a curated "
+          "multiple alignment, and it reflects which organisms have been "
+          "sequenced. Treat a small or narrow cluster with suspicion.")
         w("")
         if (dis := a.disorder) is not None and dis.in_disorder:
             w(f"**Read this section weakly here.** The position is in a {dis.basis} "
               "disordered region, and disordered regions evolve faster than folded "
               "ones. High entropy here is partly that, not evidence that the family "
               "tolerates changes at this position. What is conserved in such a "
-              "region is often the bulk chemistry rather than the residue, which is "
-              "what the next section measures.")
+              "region is often the bulk chemistry rather than the residue.")
             w("")
     elif a.conservation_note:
         w("## Evolutionary constraint")
@@ -191,8 +190,7 @@ def render(a: Assessment) -> str:
         w("")
         w("Distances are between nearest heavy atoms, not alpha carbons, so a long "
           "side chain reaching into a site is counted as close. Burial is a "
-          "neighbour count, which is a coarse stand-in for a real "
-          "solvent-accessibility calculation.")
+          "neighbour count, a coarse stand-in for solvent accessibility.")
         w("")
     elif a.structure_note:
         w("## Structural context")
@@ -241,9 +239,9 @@ def render(a: Assessment) -> str:
         w(f"Codons for {sub.mt}: {', '.join(f'`{c}`' for c in target)}.")
         w("")
         w("Which one to use depends on your **expression host**, not on this "
-          "protein's own organism. Pick it from the host's usage table (CoCoPUTs). "
-          "Kazusa is still the most-cited source and has been frozen since GenBank "
-          "release 160.0 of 15 June 2007, so do not take frequencies from it.")
+          "protein's own organism, so pick it from the host's usage table "
+          "(CoCoPUTs). Kazusa, still the most-cited source, has been frozen since "
+          "GenBank release 160.0 of 15 June 2007.")
     else:
         w(f"No codon assignment for {sub.mt!r}.")
     w("")
@@ -355,7 +353,7 @@ def _interaction_section(a: Assessment) -> list[str]:
     out.append(
         f"`X` is position {sub.pos}. `#` marks a narrow region, `=` a wide one, "
         "`.` unannotated. Each column covers several residues, so read it for "
-        "position relative to the regions, not for residue boundaries."
+        "position relative to the regions, not for boundaries."
     )
     out.append("")
 
@@ -389,8 +387,8 @@ def _interaction_section(a: Assessment) -> list[str]:
         region, distance = found
         out.append(
             f"**Position {sub.pos} is not in any annotated region.** The nearest "
-            f"narrow one is {region.span()}, {distance:.1f} A away measured between "
-            "nearest heavy atoms."
+            f"narrow one is {region.span()}, {distance:.1f} A away between nearest "
+            "heavy atoms."
         )
     else:
         out.append(
@@ -400,10 +398,10 @@ def _interaction_section(a: Assessment) -> list[str]:
     out.append("")
     out.append(
         f"A region wider than {NARROW_REGION} residues is read as a mapped "
-        "requirement rather than an interface. Those annotations usually come from "
+        "requirement rather than an interface: such annotations usually come from "
         "truncation or deletion experiments, which show the protein needs that "
         "stretch to bind without showing which residues make the contact. Treat a "
-        "hit in a wide region as a reason to look, not as a finding."
+        "hit in a wide one as a reason to look, not as a finding."
     )
     if a.protein.subunit:
         out.append("")
@@ -461,10 +459,9 @@ def _evidence_table(a: Assessment) -> str:
         )
         rows.append(f"| {label} | {badge} | {basis} |")
     rows.append("")
-    rows.append("There is no single overall score, and that is deliberate. The four "
-                "rows rest on different evidence, and one number over them would let "
-                "a well-supported structural call carry an unsupported claim about "
-                "interactions.")
+    rows.append("There is no single overall score. The four rows rest on different "
+                "evidence, and one number over them would let a well-supported "
+                "structural call carry an unsupported claim about interactions.")
     return "\n".join(rows)
 
 
@@ -473,23 +470,21 @@ def _not_assessed(a: Assessment) -> list[str]:
         "**Stability in kcal/mol.** No ddG is reported. That number belongs to "
         "ThermoMPNN or FoldX, and inventing one would be worse than omitting it.",
         "**Deep mutational scanning.** No DMS-calibrated fitness estimate is "
-        "computed. Conservation across homologues is reported instead, which is a "
-        "weaker and differently biased signal.",
+        "computed. Conservation is reported instead, which is a weaker and "
+        "differently biased signal.",
         "**Pathogenicity.** No clinical interpretation is offered. For human "
-        "variants use ClinVar and a calibrated predictor; ProtVar already assembles "
-        "both.",
+        "variants use ClinVar and a calibrated predictor; ProtVar assembles both.",
         "**Interface energetics.** The interaction section says whether the residue "
-        "is in or near an annotated region. It does not say what changing it costs "
-        "the partner: that needs co-complex structures and SKEMPI-calibrated "
-        "prediction, neither of which this version runs.",
+        "is in or near an annotated region, not what changing it costs the partner: "
+        "that needs co-complex structures and SKEMPI-calibrated prediction.",
         "**Splicing and mRNA effects.** Not modelled, including for synonymous changes.",
     ]
     if a.literature is None:
         lines.append(
             "**The literature.** No publication search was run (pass --literature). "
-            "UniProt's mutagenesis records are a shortcut that exists for some "
-            "proteins and not others: in a thirteen-protein test, four had none at "
-            "all, so their absence here means nothing."
+            "UniProt's mutagenesis records exist for some proteins and not others: "
+            "in a thirteen-protein test, four had none at all, so their absence "
+            "here means nothing."
         )
     elif not a.literature.ran:
         lines.append(
@@ -498,9 +493,9 @@ def _not_assessed(a: Assessment) -> list[str]:
         )
     else:
         lines.append(
-            "**The rest of the literature.** Only the papers listed above were read, "
-            "ranked by a keyword search. A paper that discusses this residue without "
-            "naming it in the way the query expected was not seen."
+            "**The rest of the literature.** Only the papers listed above were "
+            "read, ranked by a keyword search. A paper that discusses this residue "
+            "without naming it the way the query expected was not seen."
         )
     if a.structure is None:
         lines.append(
@@ -508,9 +503,8 @@ def _not_assessed(a: Assessment) -> list[str]:
         )
     lines.append(
         "**Phase separation.** Whether a change alters a protein's tendency to form "
-        "condensates is not estimated, even where the position is disordered. The "
-        "curated evidence for that is sparse and the sequence rules are still "
-        "argued over."
+        "condensates is not estimated, even where the position is disordered: the "
+        "curated evidence is sparse and the sequence rules are still argued over."
     )
     if a.disorder is not None and not a.disorder.ran:
         lines.append(f"**Disorder.** {a.disorder.skipped}.")
@@ -674,37 +668,35 @@ def _disorder_section(a: Assessment) -> list[str]:
         return out
 
     if not dis.in_disorder:
-        w(f"MobiDB places no disordered region over position {sub.pos}: it is read "
-          "as folded, so the structural section above is the one to use. Neither "
-          "curated disorder nor MobiDB-lite's prediction covers this residue.")
+        w(f"Neither curated disorder nor MobiDB-lite's prediction covers position "
+          f"{sub.pos}, so the structural section above is the one to use.")
         w("")
         return out
 
     region = dis.region
     where = f"residues {region}, {region.length} long" if region is not None else "here"
     if dis.basis == "curated":
-        w(f"**Position {sub.pos} is in curated disorder** ({where}). A curator "
-          "recorded the region as disordered from an experiment on this protein, "
-          "so this is not a prediction.")
+        w(f"**Position {sub.pos} is in curated disorder** ({where}): a curator "
+          "recorded the region from an experiment on this protein, so this is not "
+          "a prediction.")
     else:
         w(f"**Position {sub.pos} is in predicted disorder** ({where}), from "
-          "MobiDB-lite, which is a consensus of several disorder predictors. No "
-          "curator has recorded the region, so treat the boundaries loosely.")
+          "MobiDB-lite, a consensus of several disorder predictors. No curator has "
+          "recorded the region, so treat the boundaries loosely.")
     w("")
 
     if dis.mode:
         if dis.mode == "folds on binding":
             w("- **The region folds when it binds.** It behaves locally like a "
-              "domain while bound, which is the case where one residue in a "
-              "disordered region can carry the contact by itself.")
+              "domain while bound, which is the case where one residue can carry "
+              "the contact by itself.")
         else:
             w("- **The region stays disordered while bound.** The contact is spread "
               "along the chain, so a single substitution is more likely to be "
-              "absorbed than one in a region that folds on binding.")
+              "absorbed.")
     else:
-        w("- Nothing records whether the region folds when it binds. That is the "
-          "fact that would decide how much one residue in it can matter, so its "
-          "absence is the main gap in this section.")
+        w("- Nothing records whether the region folds when it binds, which is the "
+          "fact that would decide how much one residue in it can matter.")
 
     if dis.binding:
         w("")
@@ -725,8 +717,8 @@ def _disorder_section(a: Assessment) -> list[str]:
         if dis.curated_binding:
             w("A linear interacting peptide is the short stretch of a disordered "
               "region that does the binding. Each one here was drawn by a curator "
-              "from a published experiment, and the resource that drew it is named, "
-              "because the resources are not on the same licence.")
+              "from a published experiment, and the resource that drew it is "
+              "named.")
             if restricted := sorted(
                 {s for b in dis.binding for s in b.restricted_sources}
             ):
@@ -737,11 +729,12 @@ def _disorder_section(a: Assessment) -> list[str]:
         else:
             w("No curator has drawn a binding element over this position. The rows "
               "above are ANCHOR's prediction, which is a statement about the "
-              "sequence and nothing more.")
+              "sequence.")
         w("")
     else:
-        w("- No binding element is drawn over this position, curated or predicted. "
-          "The region is disordered, but nothing records it binding anything here.")
+        w("- No binding element is drawn over this position, curated or "
+          "predicted: the region is disordered, but nothing records it binding "
+          "anything here.")
         w("")
 
     if dis.flavours:
@@ -794,19 +787,9 @@ def _disorder_section(a: Assessment) -> list[str]:
             w("")
         w("Histidine is counted as neutral throughout, because it titrates near pH "
           "7 and counting it either way would make these numbers look more certain "
-          "than they are. One residue in "
-          f"{chem.length} is always a small fraction; the question the table "
-          "answers is whether the residue that changed was one of the few carrying "
-          "the property the region depends on, which is why the counts are printed "
-          "rather than a percentage change.")
+          "than they are.")
         w("")
 
-    w("No number in this section is a pathogenicity score, a free-energy change, or "
-      "a statement about phase separation. General variant-effect predictors are "
-      "known to lose sensitivity in disorder, and the methods that beat them there "
-      "are not yet published work this tool is willing to rely on, so it reports "
-      "the retrieved annotation and the arithmetic and stops.")
-    w("")
     return out
 
 
@@ -857,15 +840,14 @@ def _chemistry_against_flavours(a: Assessment) -> list[str]:
 
     if not hits:
         return [
-            "**The change does not land on what the region is built from.** "
-            "Nothing the substitution moves is the property the classes above "
-            "depend on, so on this evidence it is a poor candidate for a loss of "
-            "the region's bulk behaviour. It can still break a specific contact, "
-            "which is what the binding elements are for."
+            "**The change does not land on what the region is built from**, so on "
+            "this evidence it is a poor candidate for a loss of the region's bulk "
+            "behaviour. It can still break a specific contact, which is what the "
+            "binding elements are for."
         ]
     return [
         "**The change lands on what the region is built from**, in that "
         + "; and ".join(hits)
-        + ". That is a match between two retrieved facts, not a prediction of "
-        "the size of the effect."
+        + ". That is a match between two retrieved facts, not a prediction of the "
+        "size of the effect."
     ]

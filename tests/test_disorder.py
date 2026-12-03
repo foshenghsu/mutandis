@@ -408,7 +408,7 @@ def test_the_section_says_so_plainly_when_the_position_is_not_disordered() -> No
     from mutandis.report import render
 
     text = render(_assessment(build(_record(), SEQ, parse("K30A"))))
-    assert "MobiDB places no disordered region over position 30" in text
+    assert "Neither curated disorder nor MobiDB-lite's prediction covers position" in text
     assert "Read this section weakly here" not in text
 
 
