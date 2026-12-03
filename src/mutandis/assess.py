@@ -349,6 +349,25 @@ def _bottom_line(r: Assessment) -> str:
             f"{record.direction}. The position matters; this replacement is untested."
         )
 
+    if (dis := r.disorder) is not None and dis.in_disorder:
+        where = f" ({dis.region})" if dis.region is not None else ""
+        if binding := _disorder_binding(r):
+            element = binding[0]
+            who = ", ".join(element.curated_by) or element.predicted_by
+            return (
+                f"No position-specific evidence, but the position is in a "
+                f"{dis.basis} disordered region{where}, inside a binding element "
+                f"of it ({element.region}, {who}). There is no fold to disrupt, "
+                "which is not the same as tolerated: a residue in a disordered "
+                "interface can matter a great deal."
+            )
+        return (
+            f"No position-specific evidence. The position is in a {dis.basis} "
+            f"disordered region{where}, so the fold is not what decides this "
+            "substitution. Weigh what the region binds and its bulk chemistry, "
+            "and read the entropy weakly."
+        )
+
     if (c := r.conservation) is not None and c.label in ("invariant", "highly conserved"):
         extra = (
             f" {c.mutant_seen} homologues already carry {c.mutant}, so the family "
@@ -675,6 +694,22 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
             or "no structural model was available, so burial, geometry and distance "
             "to functional sites could not be computed"
         )
+        # A missing model is not the same gap at every position. Where the
+        # disorder sources place the position in a disordered region, there was
+        # no single fold for the model to get right, so the answer is the same
+        # one a low pLDDT would have given.
+        dis = r.disorder
+        if dis is not None and dis.in_disorder:
+            where = f" ({dis.region})" if dis.region is not None else ""
+            found = Tier.EXPERIMENTAL if dis.basis == "curated" else Tier.PREDICTED
+            if axis.tier.rank > found.rank:
+                axis.tier = found
+            neutralish.append(
+                f"no model was available, but MobiDB records a {dis.basis} "
+                f"disordered region here{where}, so there is no local fold for "
+                "this substitution to disrupt. That is not the same as tolerated: "
+                "see Disordered-region context"
+            )
         if not disrupting:
             # Secondary structure from UniProt still allows the proline rule.
             if sub.mt == "P" and (ss := next(
@@ -725,6 +760,20 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
                 )
         else:
             axis.tier = Tier.PREDICTED
+            dis = r.disorder
+            if dis is not None and dis.in_disorder:
+                # The model can be confident at a position experiments record as
+                # disordered, and often is where the region folds on binding. The
+                # geometry below is then one conformation, not the fold, and the
+                # tier stays PREDICTED because the call still rests on the model.
+                where = f" ({dis.region})" if dis.region is not None else ""
+                axis.warn(
+                    f"the model is confident here (pLDDT {st.plddt:.0f}), but "
+                    f"MobiDB records a {dis.basis} disordered region at this "
+                    f"position{where}. Read the geometry as one conformation of an "
+                    "ensemble rather than as a fold this substitution has to fit: "
+                    "see Disordered-region context"
+                )
 
         if st.secondary_structure in _REGULAR_SS and sub.mt == "P":
             disrupting.append(

@@ -425,3 +425,44 @@ def test_phase_separation_is_listed_as_not_assessed() -> None:
 
     text = render(_assessment(_disordered()))
     assert "**Phase separation.**" in text
+
+
+# --- the same answer wherever the fold evidence comes from ------------------
+#
+# A position can be disordered and the tool can reach it by three different
+# routes: a low pLDDT, no model at all, or a confident model over a region an
+# experiment calls disordered. All three have to end in the same place, because
+# the biology does not change with the state of the structure database.
+
+def test_a_missing_model_in_disorder_still_answers_the_structural_question() -> None:
+    from mutandis.assess import _structure_axis
+    from mutandis.evidence import Tier
+
+    r = _assessment(_disordered())
+    r.structure = None
+    r.structure_note = "no AlphaFold model exists for this accession"
+    axis = _structure_axis(r)
+    text = " ".join(axis.reasons + axis.caveats)
+    assert "curated disordered region" in text
+    assert "no local fold for this substitution to disrupt" in text
+    assert axis.tier is Tier.EXPERIMENTAL
+
+
+def test_a_confident_model_over_curated_disorder_is_read_as_one_conformation() -> None:
+    from mutandis.assess import _structure_axis
+    from mutandis.evidence import Tier
+
+    axis = _structure_axis(_assessment(_disordered(), plddt=92.0))
+    text = " ".join(axis.reasons + axis.caveats)
+    assert "one conformation of an ensemble" in text
+    # The call still rests on the model, so the tier must not be promoted.
+    assert axis.tier is Tier.PREDICTED
+
+
+def test_the_headline_in_disorder_does_not_offer_the_fold_as_reassurance() -> None:
+    from mutandis.assess import _bottom_line
+
+    line = _bottom_line(_assessment(_disordered()))
+    assert "usually tolerated" not in line
+    assert "DisProt" in line
+    assert "not the same as tolerated" in line
