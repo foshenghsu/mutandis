@@ -122,7 +122,6 @@ structure, no chat interface over the report, and no model-written verdict.
 | How constrained is the position? | Aligns the UniRef50 cluster's members to this protein and reports what they carry here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
 | What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim it reports carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
 | Did any of this change since I read it? | Records what the evidence looked like, then tells you when the sequence is revised, a paper you relied on is retracted, the evidence tier moves, or a new record appears at the position. Silent otherwise |
-| How do I build it? | Site-directed mutagenesis primers designed against **your** template, with Tm, GC and the things that would make them fail |
 
 ## A worked example
 
