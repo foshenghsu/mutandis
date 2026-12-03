@@ -1,0 +1,7 @@
+# For a hosted deployment of app.py. The package itself needs no pinning here:
+# app.py adds src/ to the path rather than installing mutandis, so a Space runs
+# from a plain checkout.
+gradio>=5.0
+requests>=2.31
+biopython>=1.83
+anthropic>=2.0

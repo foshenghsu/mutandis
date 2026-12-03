@@ -144,6 +144,7 @@ def assess(
     use_literature: bool = False,
     literature_model: str = DEFAULT_MODEL,
     literature_papers: int = MAX_PAPERS,
+    literature_key: str | None = None,
 ) -> Assessment:
     """Build an assessment. Retrieval failures degrade an axis, never the whole run."""
     result = Assessment(
@@ -221,6 +222,7 @@ def assess(
             result.literature = assemble(
                 fetcher, protein, sub,
                 model=literature_model, limit=literature_papers,
+                api_key=literature_key,
             )
         except Exception as exc:  # a failed read must not lose the rest of the report
             result.literature = Literature(

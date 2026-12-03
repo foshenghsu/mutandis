@@ -173,6 +173,32 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m pytest
 ```
 
+## Try it in a browser
+
+`app.py` is a small web front end for people who should not have to install Python
+to see what the tool does.
+
+```bash
+.venv/bin/pip install gradio && .venv/bin/python app.py
+```
+
+It then runs at `http://127.0.0.1:7860`. It binds to the loopback address unless the
+host sets `SPACE_ID`, so running it locally does not publish it to the network you
+happen to be sitting on. Any host that runs `python app.py` will serve it; Hugging
+Face Spaces needs this file and `requirements.txt` and no other configuration.
+
+**It never reads a key from its environment.** The literature step in the web app
+uses only a key typed into its box by the person in front of it, and nothing else.
+On a public deployment the environment holds the deployer's key, and a fallback to
+it would let every visitor spend someone else's money. `tests/test_app.py` pins that
+behaviour: it sets `ANTHROPIC_API_KEY` and asserts that a visitor who types nothing
+cannot reach the step. The key is used for that one request, is not written
+anywhere, and is stripped from the rendered report if it ever appears in it.
+
+The front end computes nothing. It parses two boxes, calls the same `assess`
+function the command line calls, and renders the same markdown. Delete it and the
+tool is unchanged.
+
 ## Usage
 
 ```bash
@@ -413,6 +439,9 @@ src/mutandis/
   report.py      markdown rendering; computes nothing
   sources.py     the licence registry the code enforces
   codon.py       the standard genetic code
+app.py           web front end: two text boxes over the same assess call. Computes
+                 nothing, and uses only a key typed in by the visitor
+requirements.txt for a hosted deployment of app.py
 ```
 
 Nothing in `src/mutandis/` depends on a language model. That boundary is enforced
