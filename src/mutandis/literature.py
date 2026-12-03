@@ -72,11 +72,13 @@ __all__ = [
 
 EUROPE_PMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 
-#: Opus is the default because the failure this feature must avoid is a plausible
-#: misreading of a methods section, which is a comprehension problem rather than a
-#: formatting one. ``--literature-model`` takes anything; a cheaper model is a
-#: reasonable choice for a wide first sweep and the report always names which ran.
-DEFAULT_MODEL = "claude-opus-5-5"
+#: Sonnet is the default because Opus declines this task on some disease papers. Asked
+#: to extract from TP53 papers with the schema attached, ``claude-opus-5-5`` returns a
+#: refusal and no content at all, which would make a real run look like an empty one;
+#: the same papers answer normally without the schema, and Sonnet answers them with it.
+#: Checked against live requests on 2026-12-02. ``--literature-model`` takes anything,
+#: Opus included, and the report always names which model ran.
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 #: Papers read per assessment. Each is one request, so this is the cost dial.
 MAX_PAPERS = 8

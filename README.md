@@ -337,6 +337,11 @@ could appear to do and deliberately does not.
   is printed in full and the paraphrase sits above it, where you can disagree with
   it. Treat the step as a reading list with the relevant sentences pulled out, not as
   a finding.
+- **A model can decline the task.** Reading a paper about a disease protein is an
+  ordinary request, but a model may still refuse it, and `claude-opus-5-5` does for
+  TP53 papers when the output schema is attached. The report says every request
+  failed, rather than reporting an empty result, and `--literature-model` lets you
+  name another one. The default is the model that was checked against live requests.
 - **Its recall depends on a keyword search.** Papers are found by name and residue
   notation. A paper that discusses the residue without naming it the way the query
   expected is not seen, and the report prints each query with its hit count so you
