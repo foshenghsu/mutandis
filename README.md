@@ -121,6 +121,7 @@ structure, no chat interface over the report, and no model-written verdict.
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
 | How constrained is the position? | Aligns the UniRef50 cluster's members to this protein and reports what they carry here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
 | What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim it reports carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
+| Did any of this change since I read it? | Records what the evidence looked like, then tells you when the sequence is revised, a paper you relied on is retracted, the evidence tier moves, or a new record appears at the position. Silent otherwise |
 | How do I build it? | Site-directed mutagenesis primers designed against **your** template, with Tm, GC and the things that would make them fail |
 
 ## A worked example
@@ -182,6 +183,8 @@ mutandis P04637 R175H --out p53.md    # write a file
 mutandis P00918 H94A --no-structure   # skip the AlphaFold download
 mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow step)
 mutandis --sources                    # every data source and its licence
+mutandis P00918 H94A --watch          # and remember what the evidence said
+mutandis --check                      # tell me what changed since
 ```
 
 To read the literature, pass `--literature` and set `ANTHROPIC_API_KEY`:
@@ -218,6 +221,75 @@ scales with protein length. Everything is cached, so a repeat is instant.
 Notation is flexible: `D156A`, `p.D156A`, `Asp156Ala`, `p.Asp156Ala`,
 `p.(Asp156Ala)`, and lower case. Nucleotide-level HGVS, indels and frameshifts are
 refused with an explanation rather than mis-parsed.
+
+## Watching for the changes that would change your mind
+
+A report is a photograph of the evidence on the day it was written. The evidence
+moves. UniProt revises sequences and annotations every eight weeks, papers are
+retracted, and a curator eventually reads the paper that settles the question. None
+of that reaches you. You keep the report, and it keeps looking right.
+
+```bash
+mutandis P00918 H94A --watch      # report as usual, and record what it rested on
+mutandis --check                  # what moved; prints nothing when nothing did
+mutandis --watching               # what is being watched, and when each was checked
+mutandis P00918 H94A --forget     # stop
+```
+
+`--check` is built for a scheduler. It prints nothing and exits 0 when nothing
+moved, and exits 10 when something did, so a cron line needs no output parsing:
+
+```bash
+0 7 * * 1 /path/to/mutandis --check --state ~/lab/watch.json
+```
+
+Four things reach you, and they are the four that would change what you do next.
+
+1. **The sequence changed.** Position 94 is no longer the residue you named. Every
+   primer, construct and conclusion downstream of the old numbering is wrong. This
+   is the one I built the watch for: it is silent, it is not rare, and I know of
+   nothing else that warns about it. When the residue itself changed, the message
+   says which letter it was and which it is now.
+2. **A paper you relied on was retracted,** or had an expression of concern
+   published against it. The check runs over the papers behind the records at your
+   position, including the ones a language model quoted if you used `--literature`.
+3. **The evidence tier moved.** An axis that rested on a curator's inference now
+   rests on a measurement, or the record it rested on is gone and the old report
+   overstates that axis.
+4. **A new record appeared at the exact position:** a mutagenesis experiment, a
+   population variant, or a functional-site annotation.
+
+Everything else is one line under "For the record" and never a reason to interrupt
+anyone. The discipline matters more than the detection. A watch that mails you
+every annotation edit gets filtered into a folder nobody reads, and then it is
+worse than nothing, because you believe you are being watched over. So a reworded
+annotation is not an event: record identity is built from positions and residues,
+never from the curator's prose. An entry-version bump with nothing behind it is not
+an event. And each change is reported once — the baseline moves to what is true
+now, and the next run is quiet.
+
+Three deliberate limits, because each is a way the watch could mislead you.
+
+- **It never calls a language model.** A watch runs unattended, and a step that
+  costs money and gives a different answer each time has no business running
+  unattended. Where your baseline used `--literature`, that axis is left out of the
+  tier comparison and said so, rather than being silently downgraded when the model
+  does not run again. The papers it quoted are still checked for retraction, which
+  is the part that matters and the part that is deterministic.
+- **It re-runs the assessment with the flags the baseline used,** so a report taken
+  with `--no-structure` is never compared against one with a structure. That one
+  rule removes the whole class of false alarms where a tool reports its own
+  configuration back to you as a discovery.
+- **A watch that cannot be checked says so.** A network failure is reported, not
+  swallowed. A monitor that fails quietly is worse than no monitor, and this is the
+  failure mode that would make the whole idea dishonest.
+
+The watch list is plain JSON at `~/.local/state/mutandis/watch.json`, or wherever
+`--state` points. It is kept outside the cache on purpose: `--clear-cache` must not
+be able to erase a baseline, because losing one turns the next check into a first
+run, which reports nothing. It keeps a short history per mutation, so you can also
+answer the question the other way round — what did the evidence say on the day I
+ordered those primers?
 
 ## Verification before anything else runs
 
@@ -276,6 +348,14 @@ could appear to do and deliberately does not.
   not others.** In a thirteen-protein test, four had none at all — including every
   bacterial type III secretion protein tested — so their absence in a report means
   nothing. That is the gap `--literature` is for.
+- **The watch checks on the schedule you give it, and nothing is live.** The
+  sources release on a cycle of weeks, so a weekly check loses nothing and a
+  five-minute one would only cost EBI requests. Do not read it as real-time
+  surveillance: it is a record of what the evidence said, compared against what it
+  says now, whenever you ask.
+- **The watch only sees what the tool itself can retrieve.** A paper published
+  today that nobody has curated into UniProt is not a new record at your position,
+  and the watch will not mention it. It watches the databases, not the field.
 - **No splicing or mRNA modelling,** including for synonymous changes.
 - **No reverse design mode.** Asking "which mutation would silence this enzyme?"
   is tractable for silencing and much harder for enhancing; neither is implemented.
@@ -320,6 +400,9 @@ src/mutandis/
   literature.py  Europe PMC retrieval and quote-checked extraction — the only
                  module that calls a language model, and a leaf: it imports the
                  core and nothing in the core imports it
+  monitor.py     the watch: what was true, what is true now, and which of the
+                 differences is worth telling a human about. Also a leaf, and it
+                 never calls a language model
   evidence.py    ECO codes to evidence tiers; per-axis confidence
   assess.py      the four questions, answered separately, plus the bottom line
   report.py      markdown rendering; computes nothing

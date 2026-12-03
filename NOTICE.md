@@ -83,7 +83,14 @@ These are not integrated and will not be. Research use does not clear either of 
    and training terms are the provider's, not this tool's, so read them before
    running the step on anything you consider restricted. This tool trains nothing and
    sends nothing anywhere else. The report names the model that ran.
-5. **Zoogle / Arcadia Science** is not integrated. If it is added later, use the published dataset
+5. **Scheduled checks (`--check`) retrieve the same records on a timer.** They use the same
+   public APIs under the same terms, with no bulk download and no scraping, and they are the
+   only part of the tool that runs unattended. Keep the interval honest: UniProt and Europe
+   PMC release on a cycle of weeks, so a weekly check costs one small set of requests per
+   watched mutation and loses nothing, while a frequent one would only spend EBI's capacity.
+   The watch never sends anything to a language model, whatever the baseline was run with.
+
+6. **Zoogle / Arcadia Science** is not integrated. If it is added later, use the published dataset
    under its own licence and do not scrape the web portal: Arcadia's site terms grant only
    "personal, noncommercial use" and restrict building a "similar or competitive" service.
 

@@ -126,6 +126,16 @@ class Fetcher:
             self._path(url, ".txt").unlink(missing_ok=True)
             raise FetchError(f"{url} did not return valid JSON: {exc}") from exc
 
+    def forget(self, url: str) -> None:
+        """Drop one cached response, so the next fetch of it reaches the source.
+
+        The watch needs exactly this. It has to see the UniProt entry as the source
+        serves it now, or it detects nothing; it has no reason to re-download the
+        AlphaFold model or the homologue cluster, which change rarely and cost the
+        most to fetch. Setting the cache lifetime to zero would do both.
+        """
+        self._path(url, ".txt").unlink(missing_ok=True)
+
     def clear(self) -> int:
         removed = 0
         for path in self.cache_dir.glob("*"):

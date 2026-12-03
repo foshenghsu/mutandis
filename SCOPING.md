@@ -10,7 +10,12 @@ Status: scoping document, and the design record for the code that now exists.
 > did not expect this early are done: **conservation scoring** is in, and so is the
 > **literature path** — `--literature` searches Europe PMC and has a language model read what
 > comes back, with every claim carrying a verbatim quote that is checked against the retrieved
-> text and discarded if it is not there. The remaining real gap against section 12 is the
+> text and discarded if it is not there. One thing section 12 did not ask for at all is also
+> done: a **watch**. `--watch` records what the evidence looked like, and `--check` reports the
+> four changes that would change a decision — a revised sequence, a retracted paper, a moved
+> evidence tier, a new record at the position — and stays silent otherwise. The sequence case is
+> the reason it exists: when UniProt renumbers an entry, every primer and conclusion downstream
+> is wrong and nothing in the field says so. The remaining real gap against section 12 is the
 > **reverse design mode**. What the tool does not do is listed in the README's limitations
 > section and in every report it generates. Sections 3, 4.3, 6 and 10 below describe the intended
 > end state, not the current code.

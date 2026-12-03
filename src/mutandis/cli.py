@@ -15,6 +15,16 @@ from pathlib import Path
 from mutandis import __version__, notation
 from mutandis.assess import assess
 from mutandis.literature import DEFAULT_MODEL, MAX_PAPERS
+from mutandis.monitor import (
+    EXIT_CHANGED,
+    EXIT_QUIET,
+    State,
+    StateError,
+    baseline,
+    check,
+    default_state_path,
+)
+from mutandis.monitor import render as render_changes
 from mutandis.net import Fetcher, FetchError, NotFound, default_cache_dir
 from mutandis.primers import TemplateError, read_fasta
 from mutandis.report import render
@@ -94,6 +104,43 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"papers to read when --literature is on (default: {MAX_PAPERS}). "
         "One request each, so this is the cost dial",
     )
+    watch = parser.add_argument_group(
+        "watching",
+        "A report is a photograph of the evidence. These keep a record of what it "
+        "showed, and tell you when something changed that would change your mind.",
+    )
+    watch.add_argument(
+        "--watch",
+        action="store_true",
+        help="record this assessment as a baseline, then report it as usual. "
+        "Later --check runs compare against it",
+    )
+    watch.add_argument(
+        "--forget",
+        action="store_true",
+        help="stop watching this protein and mutation, and discard its history",
+    )
+    watch.add_argument(
+        "--check",
+        action="store_true",
+        help="check every watched mutation and print only what changed. Prints "
+        f"nothing and exits {EXIT_QUIET} when nothing did, and exits "
+        f"{EXIT_CHANGED} when something did, so a cron line needs no parsing. "
+        "Never calls a language model",
+    )
+    watch.add_argument(
+        "--watching",
+        action="store_true",
+        help="list what is being watched, and when each was last checked",
+    )
+    watch.add_argument(
+        "--state",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help=f"the watch list (default: {default_state_path()}). Plain JSON, kept "
+        "outside the cache so --clear-cache cannot erase a baseline",
+    )
     parser.add_argument(
         "--offline",
         action="store_true",
@@ -129,6 +176,60 @@ def _print_sources() -> None:
           "redistribution, is in NOTICE.md.")
 
 
+def _list_watches(state: State) -> None:
+    if not state.watches:
+        print(
+            "Nothing is being watched. Add one by running an assessment with "
+            "--watch, for example: mutandis P00918 H94A --watch"
+        )
+        return
+    print(f"{len(state.watches)} watched in {state.path}:\n")
+    for watch in state.watches.values():
+        snap = watch.latest
+        line = f"  {watch.protein} {watch.mutation}"
+        if snap is not None:
+            line += f"  {snap.canonical_key}"
+        print(line)
+        print(f"    added {watch.added or 'unknown'}, last checked "
+              f"{watch.checked or 'never'}, {len(watch.history)} "
+              f"snapshot{'' if len(watch.history) == 1 else 's'}")
+        if watch.stale:
+            print("    STALE: the sequence moved and the mutation can no longer be "
+                  "placed. Re-run the assessment with --watch to re-baseline")
+
+
+def _run_check(state: State, cache_dir: Path | None) -> int:
+    """Check every watch against what the sources serve now.
+
+    The cache is kept, and the monitor drops only the two responses that have to be
+    fresh: the UniProt entry and the retraction search. A monitor that re-downloaded
+    every structure would be slow, and would spend EBI's capacity to learn nothing.
+    """
+    if not state.watches:
+        print(
+            "mutandis: nothing is being watched. Run an assessment with --watch "
+            "first",
+            file=sys.stderr,
+        )
+        return EXIT_QUIET
+
+    fetcher = Fetcher(cache_dir=cache_dir)
+    results = [check(watch, fetcher) for watch in state.watches.values()]
+    state.save()
+
+    text = render_changes(results, state)
+    if not text:
+        # Silence is the normal outcome, and it is what keeps a scheduled run from
+        # mailing anybody. An interactive user gets a line; a pipe gets nothing.
+        if sys.stdout.isatty():
+            print(f"nothing changed in {len(results)} watched "
+                  f"{'mutation' if len(results) == 1 else 'mutations'}")
+        return EXIT_QUIET
+
+    print(text, end="")
+    return EXIT_CHANGED
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -136,6 +237,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.sources:
         _print_sources()
         return 0
+
+    state: State | None = None
+    if args.watch or args.forget or args.check or args.watching:
+        try:
+            state = State.load(args.state or default_state_path())
+        except StateError as exc:
+            print(f"mutandis: {exc}", file=sys.stderr)
+            return 1
+
+    if args.watching and state is not None:
+        _list_watches(state)
+        return 0
+
+    if args.check and state is not None:
+        return _run_check(state, args.cache_dir)
 
     fetcher = Fetcher(cache_dir=args.cache_dir, offline=args.offline)
 
@@ -178,6 +294,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mutandis: {exc}", file=sys.stderr)
         return 2
 
+    if args.forget and state is not None:
+        if state.forget(protein.accession, str(sub)):
+            state.save()
+            print(f"no longer watching {protein.accession} {sub}")
+            return 0
+        print(
+            f"mutandis: {protein.accession} {sub} was not being watched",
+            file=sys.stderr,
+        )
+        return 1
+
     template: str | None = None
     if args.template:
         try:
@@ -206,6 +333,35 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     text = render(result)
+
+    if args.watch and state is not None:
+        try:
+            watched, flagged = baseline(
+                state,
+                result,
+                flags={
+                    "structure": not args.no_structure,
+                    "conservation": not args.no_conservation,
+                    "literature": args.literature,
+                },
+                fetcher=fetcher,
+            )
+        except FetchError as exc:
+            print(f"mutandis: baseline not recorded: {exc}", file=sys.stderr)
+        else:
+            state.save()
+            print(
+                f"watching {watched.protein} {watched.mutation}; baseline recorded "
+                f"in {state.path}",
+                file=sys.stderr,
+            )
+            for pmid, kind in sorted(flagged.items()):
+                print(
+                    f"mutandis: PMID:{pmid}, part of the evidence behind this "
+                    f"assessment, is flagged in Europe PMC as {kind}. Check what "
+                    "rested on it before you rely on this report.",
+                    file=sys.stderr,
+                )
 
     if args.out:
         args.out.write_text(text)
