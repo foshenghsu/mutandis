@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mutandis"
 version = "0.1.0"
-description = "Assess a single point mutation in any protein: structure, function, interactions, PTMs, and how to build the construct."
+description = "Assess a single point mutation in any protein: structure, function, interactions and PTMs."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
