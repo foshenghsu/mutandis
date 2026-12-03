@@ -184,10 +184,13 @@ with gr.Blocks(title=f"mutandis {__version__}", analytics_enabled=False) as demo
 
 
 if __name__ == "__main__":
-    # Bind to every interface only where the host requires it. Hugging Face sets
-    # SPACE_ID; anywhere else this stays on the loopback address, so running it
-    # locally does not quietly publish it to the network you are sitting on.
-    host = "0.0.0.0" if os.environ.get("SPACE_ID") else "127.0.0.1"
+    # Bind to every interface only where a host requires it. A platform that puts a
+    # proxy in front of the app needs us on 0.0.0.0; a laptop does not, and binding
+    # wide there quietly publishes the app to whatever network you are sitting on.
+    # SPACE_ID is Hugging Face, RENDER is Render. PORT alone is not a signal: it is
+    # also how you pick a port when testing locally.
+    hosted = any(os.environ.get(name) for name in ("SPACE_ID", "RENDER"))
+    host = "0.0.0.0" if hosted else "127.0.0.1"
     demo.launch(
         server_name=host,
         server_port=int(os.environ.get("PORT", 7860)),

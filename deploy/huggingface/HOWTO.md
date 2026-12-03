@@ -11,6 +11,19 @@ and which file to run. Without it the Space will not start.
 Verified on 2026-12-02: a clean Python 3.13 environment installed `mutandis` from
 `git+https://github.com/foshenghsu/mutandis@main`, and `app.py` served the form.
 
+## What a new account cannot do
+
+Checked on 2026-12-02 against a newly created account. Pushing the files works,
+but the Space will not start:
+
+- CPU Basic returns `Quota exceeded for flavor cpu-basic (requested=1):
+  current=0, limit=0`.
+- ZeroGPU returns 402: "Your account must be at least 30 days old to host
+  ZeroGPU Spaces for free. Subscribe to PRO to host Spaces with ..."
+
+So this route needs either PRO at $9 a month, or an account older than 30 days
+for the ZeroGPU path. `../render/HOWTO.md` is the free alternative.
+
 ## Steps
 
 1. Create the Space at <https://huggingface.co/new-space>. Choose the Gradio SDK,
