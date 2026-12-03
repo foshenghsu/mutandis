@@ -151,6 +151,14 @@ def render(a: Assessment) -> str:
           "alignment, and it reflects which organisms have been sequenced. Treat a "
           "small or taxonomically narrow cluster with suspicion.")
         w("")
+        if (dis := a.disorder) is not None and dis.in_disorder:
+            w(f"**Read this section weakly here.** The position is in a {dis.basis} "
+              "disordered region, and disordered regions evolve faster than folded "
+              "ones. High entropy here is partly that, not evidence that the family "
+              "tolerates changes at this position. What is conserved in such a "
+              "region is often the bulk chemistry rather than the residue, which is "
+              "what the next section measures.")
+            w("")
     elif a.conservation_note:
         w("## Evolutionary constraint")
         w("")
@@ -191,6 +199,9 @@ def render(a: Assessment) -> str:
         w("")
         w(f"Not available: {a.structure_note}")
         w("")
+
+    for line in _disorder_section(a):
+        w(line)
 
     w("## Building it")
     w("")
@@ -495,6 +506,16 @@ def _not_assessed(a: Assessment) -> list[str]:
         lines.append(
             "**All structural geometry**, because no model was available for this entry."
         )
+    lines.append(
+        "**Phase separation.** Whether a change alters a protein's tendency to form "
+        "condensates is not estimated, even where the position is disordered. The "
+        "curated evidence for that is sparse and the sequence rules are still "
+        "argued over."
+    )
+    if a.disorder is not None and not a.disorder.ran:
+        lines.append(f"**Disorder.** {a.disorder.skipped}.")
+    elif a.disorder is None and a.disorder_note:
+        lines.append(f"**Disorder.** {a.disorder_note}.")
     return lines
 
 
@@ -618,3 +639,233 @@ def _literature_queries(lit: Literature) -> list[str]:
         "subset, through the Europe PMC API. See NOTICE.md, standing rule 3."
     )
     return out
+
+
+def _disorder_section(a: Assessment) -> list[str]:
+    """What a disordered position can still be told about.
+
+    This section exists because the two sections above it go quiet in exactly the
+    same place. Conservation reads high entropy as tolerance, structure declines
+    below pLDDT 70, and both are at their least useful for the roughly one residue
+    in three that sits in disorder. What replaces them is not a score. It is the
+    binding elements a curator has drawn over the region, whether the region folds
+    when it binds, and the arithmetic of what the substitution does to the bulk
+    chemistry the region runs on.
+    """
+    dis = a.disorder
+    sub = a.substitution
+    out: list[str] = []
+    w = out.append
+
+    if dis is None:
+        if a.disorder_note:
+            w("## Disordered-region context")
+            w("")
+            w(f"Not available: {a.disorder_note}")
+            w("")
+        return out
+
+    w("## Disordered-region context")
+    w("")
+
+    if not dis.ran:
+        w(f"Not available: {dis.skipped}")
+        w("")
+        return out
+
+    if not dis.in_disorder:
+        w(f"MobiDB places no disordered region over position {sub.pos}: it is read "
+          "as folded, so the structural section above is the one to use. Neither "
+          "curated disorder nor MobiDB-lite's prediction covers this residue.")
+        w("")
+        return out
+
+    region = dis.region
+    where = f"residues {region}, {region.length} long" if region is not None else "here"
+    if dis.basis == "curated":
+        w(f"**Position {sub.pos} is in curated disorder** ({where}). A curator "
+          "recorded the region as disordered from an experiment on this protein, "
+          "so this is not a prediction.")
+    else:
+        w(f"**Position {sub.pos} is in predicted disorder** ({where}), from "
+          "MobiDB-lite, which is a consensus of several disorder predictors. No "
+          "curator has recorded the region, so treat the boundaries loosely.")
+    w("")
+
+    if dis.mode:
+        if dis.mode == "folds on binding":
+            w("- **The region folds when it binds.** It behaves locally like a "
+              "domain while bound, which is the case where one residue in a "
+              "disordered region can carry the contact by itself.")
+        else:
+            w("- **The region stays disordered while bound.** The contact is spread "
+              "along the chain, so a single substitution is more likely to be "
+              "absorbed than one in a region that folds on binding.")
+    else:
+        w("- Nothing records whether the region folds when it binds. That is the "
+          "fact that would decide how much one residue in it can matter, so its "
+          "absence is the main gap in this section.")
+
+    if dis.binding:
+        w("")
+        w("### What the region binds")
+        w("")
+        w("| Residues | Width | Covers this position | Source |")
+        w("|---|---|---|---|")
+        for element in sorted(dis.binding, key=lambda b: b.region.length):
+            source = (
+                ", ".join(element.curated_by) if element.is_curated
+                else f"{element.predicted_by} (prediction)"
+            )
+            if element.restricted_sources:
+                source += " - non-commercial terms"
+            covers = "yes" if element.region.covers(sub.pos) else "no"
+            w(f"| {element.region} | {element.region.length} | {covers} | {source} |")
+        w("")
+        if dis.curated_binding:
+            w("A linear interacting peptide is the short stretch of a disordered "
+              "region that does the binding. Each one here was drawn by a curator "
+              "from a published experiment, and the resource that drew it is named, "
+              "because the resources are not on the same licence.")
+            if restricted := sorted(
+                {s for b in dis.binding for s in b.restricted_sources}
+            ):
+                w("")
+                w(f"**{', '.join(restricted)} is non-commercial.** Check its terms "
+                  "before relying on the row it contributed in commercial work. "
+                  "Every other row above is CC BY.")
+        else:
+            w("No curator has drawn a binding element over this position. The rows "
+              "above are ANCHOR's prediction, which is a statement about the "
+              "sequence and nothing more.")
+        w("")
+    else:
+        w("- No binding element is drawn over this position, curated or predicted. "
+          "The region is disordered, but nothing records it binding anything here.")
+        w("")
+
+    if dis.flavours:
+        w("### What the chemistry depends on")
+        w("")
+        for flavour in dis.flavours:
+            w(f"- **{flavour.kind}** ({flavour.region}): {flavour.because}")
+        w("")
+        w("These classes come from MobiDB-lite's sub-features, which are computed "
+          "from composition. They say what the region is built from, not what it "
+          "does.")
+        w("")
+
+    if (chem := dis.chemistry) is not None:
+        w("### What this substitution moves")
+        w("")
+        w(f"Counted over {chem.window} ({chem.length} residues), before and after "
+          f"{sub.wt}{sub.pos}{sub.mt}:")
+        w("")
+        w("| Property | Before | After |")
+        w("|---|---|---|")
+        w(f"| Positive (K, R) | {chem.positive_before} | {chem.positive_after} |")
+        w(f"| Negative (D, E) | {chem.negative_before} | {chem.negative_after} |")
+        w(f"| Net charge | {chem.net_before:+d} | {chem.net_after:+d} |")
+        w(f"| Net charge per residue | {chem.ncpr_before:+.3f} | "
+          f"{chem.ncpr_after:+.3f} |")
+        w(f"| Proline | {chem.proline_before} | {chem.proline_after} |")
+        w(f"| Aromatic (F, W, Y) | {chem.aromatic_before} | {chem.aromatic_after} |")
+        w("")
+        if chem.is_charge_reversal:
+            w("**This is a charge reversal**: one charge is replaced by the "
+              "opposite charge, which is the largest move a single residue can "
+              "make to the numbers above.")
+        elif chem.charge_moved:
+            w(f"The net charge of the region moves by "
+              f"{chem.net_after - chem.net_before:+d}.")
+        elif chem.proline_before != chem.proline_after:
+            w(f"The charge is unchanged, but the proline count moves by "
+              f"{chem.proline_after - chem.proline_before:+d}.")
+        elif chem.aromatic_before != chem.aromatic_after:
+            w(f"Charge and proline are unchanged; the aromatic count moves by "
+              f"{chem.aromatic_after - chem.aromatic_before:+d}.")
+        else:
+            w("None of these counts changes, so the substitution does not move the "
+              "bulk chemistry of the region.")
+        w("")
+        if verdict := _chemistry_against_flavours(a):
+            for line in verdict:
+                w(line)
+            w("")
+        w("Histidine is counted as neutral throughout, because it titrates near pH "
+          "7 and counting it either way would make these numbers look more certain "
+          "than they are. One residue in "
+          f"{chem.length} is always a small fraction; the question the table "
+          "answers is whether the residue that changed was one of the few carrying "
+          "the property the region depends on, which is why the counts are printed "
+          "rather than a percentage change.")
+        w("")
+
+    w("No number in this section is a pathogenicity score, a free-energy change, or "
+      "a statement about phase separation. General variant-effect predictors are "
+      "known to lose sensitivity in disorder, and the methods that beat them there "
+      "are not yet published work this tool is willing to rely on, so it reports "
+      "the retrieved annotation and the arithmetic and stops.")
+    w("")
+    return out
+
+
+def _chemistry_against_flavours(a: Assessment) -> list[str]:
+    """Read the arithmetic against what the region is built from.
+
+    The two facts are only worth printing together. A region that MobiDB calls
+    proline-rich and a substitution that removes a proline are each unremarkable
+    alone; together they say the change lands on the property the region runs on.
+    This is the one inference in the section, and it is stated as a match between
+    two retrieved facts rather than as a score.
+    """
+    dis = a.disorder
+    if dis is None or (chem := dis.chemistry) is None or not dis.flavours:
+        return []
+    kinds = {f.kind for f in dis.flavours}
+    hits: list[str] = []
+
+    if "proline-rich" in kinds and chem.proline_after < chem.proline_before:
+        hits.append(
+            "it removes a proline from a region MobiDB calls proline-rich, where "
+            "proline content is what keeps the chain extended and what SH3 and WW "
+            "domains read"
+        )
+    elif "proline-rich" in kinds and chem.proline_after > chem.proline_before:
+        hits.append(
+            "it adds a proline to a region that is already proline-rich, which "
+            "makes the chain more extended rather than less"
+        )
+
+    if "polyampholyte" in kinds and chem.charged_before != chem.charged_after:
+        hits.append(
+            "it changes whether this residue is charged, in a region whose "
+            "behaviour depends on how positive and negative charges are mixed "
+            "along the sequence"
+        )
+    if "net positive" in kinds and chem.net_after < chem.net_before:
+        hits.append(
+            "it takes positive charge out of a region that works by being net "
+            "positive, which is usually how such a region finds a nucleic acid or "
+            "an acidic partner"
+        )
+    if "net negative" in kinds and chem.net_after > chem.net_before:
+        hits.append(
+            "it takes negative charge out of a region that works by being net "
+            "negative"
+        )
+
+    if not hits:
+        return [
+            "**The change does not land on what the region is built from.** "
+            "Nothing the substitution moves is the property the classes above "
+            "depend on, so on this evidence it is a poor candidate for a loss of "
+            "the region's bulk behaviour. It can still break a specific contact, "
+            "which is what the binding elements are for."
+        ]
+    return [
+        "**The change lands on what the region is built from**, in that "
+        + "; and ".join(hits)
+        + ". That is a match between two retrieved facts, not a prediction of "
+        "the size of the effect."
+    ]

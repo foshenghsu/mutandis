@@ -119,6 +119,7 @@ structure, no chat interface over the report, and no model-written verdict.
 | Is the structural effect disrupting or neutral? | Stated rules over pLDDT, burial, secondary structure and published residue volumes — shown, not hidden |
 | Does it affect protein-protein interactions? | Curator statements naming a partner. Declined when there are none, rather than guessed |
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
+| What if the position has no fold? | When MobiDB places the residue in a disordered region, the report stops declining and says instead what that region binds, whether it folds when it binds, and what the substitution does to the charge and proline content the region runs on. Every binding element names the resource that curated it |
 | How constrained is the position? | Aligns the UniRef50 cluster's members to this protein and reports what they carry here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
 | What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim it reports carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
 | Did any of this change since I read it? | Records what the evidence looked like, then tells you when the sequence is revised, a paper you relied on is retracted, the evidence tier moves, or a new record appears at the position. Silent otherwise |
@@ -207,6 +208,7 @@ mutandis "CA2 human" H94A             # gene name plus organism
 mutandis P04637 R175H --out p53.md    # write a file
 mutandis P00918 H94A --no-structure   # skip the AlphaFold download
 mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow step)
+mutandis P04637 P72R --no-disorder    # skip the MobiDB lookup
 mutandis --sources                    # every data source and its licence
 mutandis P00918 H94A --watch          # and remember what the evidence said
 mutandis --check                      # tell me what changed since
@@ -353,6 +355,8 @@ could appear to do and deliberately does not.
   look invariant because the cluster is one genus sampled forty times. The cluster
   size and the organism count are printed so you can judge.
 - **No deep-mutational-scan or DMS-calibrated fitness estimate.**
+- **No phase-separation call.** The disorder section reports what a region is built from. It does not say whether a substitution changes the protein's tendency to form condensates: the curated evidence for that is thin and the sequence rules are still argued over.
+- **Disorder annotation is retrieval, not prediction.** Binding elements come from curators who read a paper, and the report names which resource drew each one. Where only a predictor has an opinion, the report says so and does not promote it.
 - **No interface energetics.** Whether a residue lies in a protein-protein
   interface needs co-complex structures, which this version does not fetch.
 - **The literature step guarantees the sentence, not the reading of it.** The quote
@@ -425,6 +429,8 @@ src/mutandis/
   uniprot.py     retrieval, feature-parsing rules, functional-site grouping
   structure.py   AlphaFold coordinates, pLDDT, heavy-atom distances
   conservation.py homologue retrieval and per-position constraint
+  disorder.py    MobiDB: disordered regions, the binding elements inside them,
+                 the binding mode, and the region chemistry a substitution moves
   primers.py     reading-frame search and site-directed mutagenesis design
   chemistry.py   BLOSUM62, volumes, hydropathy — published constants
   literature.py  Europe PMC retrieval and quote-checked extraction — the only

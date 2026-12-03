@@ -53,6 +53,26 @@ SOURCES: dict[str, Source] = {
             "in 2025. Nucleic Acids Res. doi:10.1093/nar/gkae1010"
         ),
     ),
+    "mobidb": Source(
+        key="mobidb",
+        name="MobiDB",
+        licence="CC BY 4.0",
+        url="https://mobidb.org/about#license",
+        restricted=False,
+        redistributable=True,
+        citation=(
+            "Piovesan D et al. MobiDB in 2025: Integrating ensemble properties and "
+            "function annotations for intrinsically disordered proteins. Nucleic "
+            "Acids Res. doi:10.1093/nar/gkae969"
+        ),
+        verified="2026-12-03",
+        note=(
+            "Merges curated regions from DisProt (CC BY 4.0), ELM (non-commercial), "
+            "DIBS, IDEAL, MFIB, LMPID and MoMAP. This tool keeps the curating "
+            "resource beside each region rather than using MobiDB's merged roll-up, "
+            "so a commercial user can see when a claim rests on ELM."
+        ),
+    ),
     "alphafold": Source(
         key="alphafold",
         name="AlphaFold Protein Structure Database",

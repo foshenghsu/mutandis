@@ -733,6 +733,7 @@ def _rebuild(
         fetcher,
         use_structure=base.flags.get("structure", True),
         use_conservation=base.flags.get("conservation", True),
+        use_disorder=base.flags.get("disorder", True),
         use_literature=False,
     )
     found = notices(fetcher, sorted(set(_pmids(result)) | set(base.pmids)))

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from mutandis import chemistry
 from mutandis.conservation import Conservation
 from mutandis.conservation import compute as compute_conservation
+from mutandis.disorder import BindingElement, Disorder, assess_disorder
 from mutandis.evidence import AxisConfidence, Tier
 from mutandis.literature import DEFAULT_MODEL, MAX_PAPERS, Literature, assemble
 from mutandis.net import Fetcher, NotFound
@@ -119,6 +120,10 @@ class Assessment:
     interaction_here: list[InteractionRegion] = field(default_factory=list)
     #: Closest narrow interaction region in 3D, when a model is available.
     nearest_interaction: tuple[InteractionRegion, float] | None = None
+    #: What the disorder sources say about the position: whether it is in a
+    #: disordered region, what that region binds, and what chemistry it runs on.
+    disorder: Disorder | None = None
+    disorder_note: str = ""
     #: Claims extracted from papers by a language model, each carrying a quote
     #: that was checked against the retrieved text. ``None`` when not asked for.
     literature: Literature | None = None
@@ -140,6 +145,7 @@ def assess(
     fetcher: Fetcher,
     use_structure: bool = True,
     use_conservation: bool = True,
+    use_disorder: bool = True,
     template: str | None = None,
     use_literature: bool = False,
     literature_model: str = DEFAULT_MODEL,
@@ -184,6 +190,19 @@ def assess(
             result.structure_note = str(exc)
         except Exception as exc:  # retrieval problems must not lose the rest
             result.structure_note = f"structure could not be retrieved: {exc}"
+
+    if not use_disorder:
+        result.disorder_note = (
+            "skipped at your request (--no-disorder). Whether the position lies in "
+            "a disordered region, and what that region binds, were not looked up"
+        )
+    else:
+        try:
+            result.disorder = assess_disorder(
+                protein.accession, protein.sequence, sub, fetcher
+            )
+        except Exception as exc:  # the same rule as every other source
+            result.disorder_note = f"disorder could not be assessed: {exc}"
 
     result.site_group = protein.site_group_for(sub.pos)
     result.interaction_regions = protein.interaction_regions()
@@ -668,15 +687,44 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
                 axis.tier = Tier.STRUCTURAL
     else:
         if not st.model_is_reliable:
-            axis.warn(
-                f"pLDDT at this position is {st.plddt:.0f}. Below 70 the local "
-                "geometry is not reliable, and the region may be genuinely "
-                "disordered, in which case substitutions here are often tolerated"
-            )
-            axis.tier = Tier.PREDICTED
-            neutralish.append(
-                "the position sits in a low-confidence, probably flexible region"
-            )
+            dis = r.disorder
+            if dis is not None and dis.in_disorder:
+                # The low score is the answer, not a failure to get one. Saying
+                # "often tolerated" here would be the tool's worst sentence: a
+                # residue in a disordered binding element can matter a great deal
+                # without any fold to disrupt.
+                where = f" ({dis.region})" if dis.region is not None else ""
+                axis.warn(
+                    f"pLDDT at this position is {st.plddt:.0f}, and MobiDB records "
+                    f"a {dis.basis} disordered region here{where}. The low score is "
+                    "the disorder itself, not a poor model, so there is no local "
+                    "fold for this substitution to disrupt. That is not the same as "
+                    "tolerated: what the region binds, and the chemistry it runs "
+                    "on, are reported under Disordered-region context"
+                )
+                axis.tier = (
+                    Tier.EXPERIMENTAL if dis.basis == "curated" else Tier.PREDICTED
+                )
+                neutralish.append(
+                    f"the position is in a {dis.basis} disordered region{where}, so "
+                    "the structural question is not the one that decides this "
+                    "substitution"
+                )
+            else:
+                axis.warn(
+                    f"pLDDT at this position is {st.plddt:.0f}. Below 70 the local "
+                    "geometry is not reliable, and the region may be genuinely "
+                    "disordered"
+                    + (
+                        ", which the disorder sources did not confirm"
+                        if dis is not None and dis.ran
+                        else ""
+                    )
+                )
+                axis.tier = Tier.PREDICTED
+                neutralish.append(
+                    "the position sits in a low-confidence, probably flexible region"
+                )
         else:
             axis.tier = Tier.PREDICTED
 
@@ -803,6 +851,50 @@ def _interaction_axis(r: Assessment) -> AxisConfidence:
             "stretch to bind, not that this residue touches the partner"
         )
 
+    for element in _disorder_binding(r):
+        curated = element.is_curated
+        tier = Tier.EXPERIMENTAL if curated else Tier.PREDICTED
+        axis.tier = tier if axis.tier is Tier.NONE else min(
+            (axis.tier, tier), key=lambda t: t.rank
+        )
+        who = (
+            ", ".join(element.curated_by) if curated
+            else f"{element.predicted_by}, a predictor"
+        )
+        axis.add(
+            f"the position sits inside a {element.region.length}-residue binding "
+            f"element in disorder, residues {element.region}, curated by {who}"
+            if curated else
+            f"the position sits inside a {element.region.length}-residue stretch of "
+            f"disorder that {who} predicts to be a binding element, residues "
+            f"{element.region}"
+        )
+        if restricted := element.restricted_sources:
+            axis.warn(
+                f"that region comes from {', '.join(restricted)}, whose terms are "
+                "non-commercial. Check them before using this line in commercial work"
+            )
+
+    if (dis := r.disorder) is not None and dis.curated_binding:
+        if dis.mode == "folds on binding":
+            axis.warn(
+                "the region folds when it binds, so it behaves locally like a "
+                "domain and a single residue in it can carry the contact. That is "
+                "the case where a substitution in disorder is most likely to matter"
+            )
+        elif dis.mode == "stays disordered while bound":
+            axis.warn(
+                "the region stays disordered while bound, so the contact is spread "
+                "over many residues. A single substitution there is more likely to "
+                "be absorbed than one in a region that folds on binding"
+            )
+        else:
+            axis.warn(
+                "a curated binding element locates the position in an interface, "
+                "but nothing records whether the region folds when it binds, which "
+                "is what decides how much one residue in it can matter"
+            )
+
     if (found := r.nearest_interaction) is not None and found[1] <= 10.0:
         region, distance = found
         if axis.tier is Tier.NONE:
@@ -841,6 +933,18 @@ def _interaction_axis(r: Assessment) -> AxisConfidence:
         )
 
     return axis
+
+
+def _disorder_binding(r: Assessment) -> list[BindingElement]:
+    """Binding elements in disorder that cover the position, narrowest first.
+
+    Curated ones are preferred outright: when a resource has read a paper about
+    this region, a predictor's opinion about the same residue adds nothing.
+    """
+    if (dis := r.disorder) is None or not dis.binding:
+        return []
+    found = list(dis.curated_binding) or list(dis.binding)
+    return sorted(found, key=lambda b: b.region.length)
 
 
 def _ptm_axis(r: Assessment) -> AxisConfidence:

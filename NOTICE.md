@@ -21,6 +21,8 @@ The tool is designed to be fully useful with nothing but these. No flag is neede
 | UniProtKB | CC BY 4.0 | Sequence, features, evidence codes. The spine of the tool |
 | RCSB PDB | CC0 1.0 | Archive data and programmatic APIs alike |
 | AlphaFold DB | CC BY 4.0 | Explicitly "available for academic and commercial use" |
+| MobiDB | CC BY 4.0 | Disordered regions and the binding elements inside them. Read 3 December 2026. See the ELM caveat below |
+| DisProt | CC BY 4.0 | Reached through MobiDB. Curated disorder and binding regions |
 | IntAct | CC BY 4.0 (data), Apache 2.0 (software) | Curated molecular interactions |
 | BioGRID | MIT | "100% freely available to both academic and commercial users" |
 | STRING | CC BY 4.0 | Access terms explicitly permit RAG, MCP servers and model training |
@@ -46,6 +48,20 @@ separate licence, so enabling them asserts that you are eligible.
 | SpliceAI | `--enable-spliceai` | Models CC BY-NC 4.0 "for academic and non-commercial use"; precomputed annotations "free for academic and not-for-profit use"; code PolyForm Strict 1.0.0 | Academic/non-profit. Repository archived 20 April 2026 |
 | PROSITE | `--enable-prosite` | CC BY-NC-ND 4.0; "No license fee is charged to academic users" | Academic. **Unresolved:** the ND label forbids derivatives while the page says there is no restriction on academic reuse. Ask SIB before redistributing derived pattern files |
 | ELM | `--enable-elm` | Non-commercial; download **and distribution** permitted | Non-commercial. The only restricted source whose terms permit redistribution, so the only one that may be vendored |
+
+## One source reached through another: MobiDB
+
+MobiDB is CC BY 4.0 and so is its own content, but it is an aggregator. The curated binding
+regions it serves were drawn by DisProt, ELM, DIBS, IDEAL, MFIB, LMPID and MoMAP, and **ELM is
+non-commercial** while the others are not. MobiDB offers merged keys (`curated-lip-merge`,
+`curated-lip-priority`) that combine them, and this tool does not read those: a merged region
+cannot be attributed, and an unattributable region cannot be licence-checked.
+
+Instead every binding element is read from its own per-resource key and printed beside the name of
+the resource that drew it, and any region contributed by ELM is marked non-commercial in the
+report. A commercial user can therefore see exactly which lines they may rely on. This is the one
+place in the tool where a CC BY source can hand you non-commercial content, so it is handled by
+attribution rather than by a flag.
 
 ## Excluded sources, and why
 

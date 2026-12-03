@@ -76,6 +76,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip the homologue alignment (the slowest step, a few seconds)",
     )
     parser.add_argument(
+        "--no-disorder",
+        action="store_true",
+        help="skip the disorder lookup (one request to MobiDB). Without it a "
+        "position in a disordered region gets no binding elements and no region "
+        "chemistry, and a low pLDDT is reported as a gap again",
+    )
+    parser.add_argument(
         "--no-structure",
         action="store_true",
         help="skip the AlphaFold model (faster, and the only network call of any size)",
@@ -323,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
             fetcher,
             use_structure=not args.no_structure,
             use_conservation=not args.no_conservation,
+            use_disorder=not args.no_disorder,
             template=template,
             use_literature=args.literature,
             literature_model=args.literature_model,
@@ -342,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
                 flags={
                     "structure": not args.no_structure,
                     "conservation": not args.no_conservation,
+                    "disorder": not args.no_disorder,
                     "literature": args.literature,
                 },
                 fetcher=fetcher,
