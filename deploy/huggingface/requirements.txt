@@ -1,0 +1,5 @@
+# The Space installs mutandis straight from GitHub, so this folder holds three
+# files and never a copy of the source. Pushing to GitHub updates the library;
+# rebuilding the Space picks it up.
+gradio>=5.0
+mutandis @ git+https://github.com/foshenghsu/mutandis@main
