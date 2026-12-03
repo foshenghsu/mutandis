@@ -21,6 +21,8 @@ The tool is designed to be fully useful with nothing but these. No flag is neede
 | UniProtKB | CC BY 4.0 | Sequence, features, evidence codes. The spine of the tool |
 | RCSB PDB | CC0 1.0 | Archive data and programmatic APIs alike |
 | AlphaFold DB | CC BY 4.0 | Explicitly "available for academic and commercial use" |
+| ProtVar | CC BY 4.0 | EMBL-EBI. Serves other people's predictions; this tool asks it for AlphaMissense alone. Read 3 December 2026 |
+| AlphaMissense | CC BY 4.0 | DeepMind's predictions, reached through ProtVar. Not approved for clinical use, by its own terms. Read 3 December 2026 |
 | MobiDB | CC BY 4.0 | Disordered regions and the binding elements inside them. Read 3 December 2026. See the ELM caveat below |
 | DisProt | CC BY 4.0 | Reached through MobiDB. Curated disorder and binding regions |
 | IntAct | CC BY 4.0 (data), Apache 2.0 (software) | Curated molecular interactions |
@@ -62,6 +64,18 @@ the resource that drew it, and any region contributed by ELM is marked non-comme
 report. A commercial user can therefore see exactly which lines they may rely on. This is the one
 place in the tool where a CC BY source can hand you non-commercial content, so it is handled by
 attribution rather than by a flag.
+
+## One source reached through another: AlphaMissense
+
+The same shape as MobiDB, with a simpler answer. ProtVar is an EMBL-EBI service that serves
+predictions it did not make, and its score endpoint returns AlphaMissense, EVE, ESM1b and popEVE
+together. AlphaMissense states its terms: the predictions are CC BY 4.0, and DeepMind's own
+disclaimer is that they carry varying confidence and are not approved for any clinical use. The
+others do not all state terms this tool could pass on to the person running it.
+
+So the request names AlphaMissense (`type=AM`) rather than asking for everything and printing one
+of them. A score whose terms are unknown is never retrieved, and both ProtVar and AlphaMissense are
+cited whenever a number from this route appears in a report.
 
 ## Excluded sources, and why
 

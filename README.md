@@ -57,9 +57,10 @@ they are labelled as four different things. There is no overall number, because
 a single number lets a well-supported structural call carry an unsupported claim
 about protein-protein interactions.
 
-**It refuses to produce numbers it has not earned.** There is no pathogenicity
-score and no ddG in kcal/mol. Those belong to calibrated predictors, and this
-tool names the gap rather than filling it. The "Not assessed" section of every
+**It refuses to produce numbers it has not earned.** It computes no pathogenicity
+score and no ddG in kcal/mol. Those belong to calibrated predictors, so it
+retrieves AlphaMissense's score for the substitution, names it as the one model
+output in the report, and names the gaps it still does not fill. The "Not assessed" section of every
 report is the part that stops the output being read as more than it is.
 
 ## Where the language model is, and what it is not allowed to do
@@ -97,7 +98,7 @@ The architecture enforces the same separation. `literature.py` imports the core
 and nothing in the core imports it. Delete the file and the tool still runs,
 with no API key and no call to anyone.
 
-There is no AI-generated score, no model-predicted structure, no chat interface
+There is no language-model score, no model-predicted structure, no chat interface
 over the report, and no model-written verdict.
 
 ## What it answers
@@ -109,6 +110,7 @@ over the report, and no model-written verdict.
 | Does it affect protein-protein interactions? | Curator statements naming a partner. Declined when there are none, rather than guessed |
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
 | What if the position has no fold? | When MobiDB places the residue in a disordered region: what that region binds, whether it folds when it binds, and what the substitution does to the charge and proline content the region runs on. Every binding element names the resource that curated it |
+| Is it likely pathogenic? | Retrieves AlphaMissense's score for this exact substitution from ProtVar and applies the published thresholds. The one model output in the report, in a section of its own, and marked weak where the position is disordered. Human missense changes only |
 | How constrained is the position? | Aligns the UniRef50 cluster to this protein and reports what it carries here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
 | What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
 | Did any of this change since I read it? | Records what the evidence looked like, then tells you when the sequence is revised, a paper is retracted, the tier moves, or a new record appears at the position. Silent otherwise |
@@ -143,7 +145,10 @@ call is "probably neutral for the fold" — pLDDT 41, solvent-exposed, five
 neighbours — and the constraint is invariant across 190 homologues in 131
 organisms. Both are correct. Disordered does not mean unconstrained, and A315T
 does not act by destabilising a fold. A tool that collapsed these into one score
-would have to pick one and would pick the wrong one.
+would have to pick one and would pick the wrong one. AlphaMissense scores A315T
+0.185 and classes it likely benign, which is the same trap from the other side:
+the report prints that score and then says why to read it weakly at a disordered
+position.
 
 ## Install
 
@@ -193,6 +198,7 @@ mutandis P04637 R175H --out p53.md    # write a file
 mutandis P00918 H94A --no-structure   # skip the AlphaFold download
 mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow step)
 mutandis P04637 P72R --no-disorder    # skip the MobiDB lookup
+mutandis P04637 R175H --no-pathogenicity # skip the AlphaMissense lookup
 mutandis --sources                    # every data source and its licence
 mutandis P00918 H94A --watch          # and remember what the evidence said
 mutandis --check                      # tell me what changed since
@@ -319,7 +325,14 @@ sequence is detectable rather than quietly stale.
 Each one is a thing the tool could appear to do and deliberately does not.
 
 - **No stability prediction.** No ddG. That number belongs to ThermoMPNN or FoldX.
-- **No pathogenicity call.** No clinical interpretation of any kind.
+- **No clinical interpretation.** AlphaMissense's class is retrieved and printed;
+  a clinical call needs ClinVar, the ACMG criteria and a person. AlphaMissense is
+  not approved for clinical use, and the report says so every time it prints one.
+- **A calibrated prediction is still a prediction.** It is fitted to human
+  missense variants whose mechanism runs through a fold, so the report marks it
+  weak where the position is disordered. Two of this file's own examples are the
+  reason: TDP-43 A315T and alpha-synuclein A53T are both disease mutations in
+  disordered regions, and both class as likely benign.
 - **Conservation is a star alignment, not a curated multiple alignment.** Every
   homologue is aligned to this protein pairwise. That is reliable for "what sits
   opposite this residue" and not for anything needing consistent columns across the
@@ -398,6 +411,8 @@ src/mutandis/
   uniprot.py     retrieval, feature-parsing rules, functional-site grouping
   structure.py   AlphaFold coordinates, pLDDT, heavy-atom distances
   conservation.py homologue retrieval and per-position constraint
+  pathogenicity.py AlphaMissense via ProtVar: the one model output, kept apart
+                 so it cannot lift the tier of anything measured
   disorder.py    MobiDB: disordered regions, the binding elements inside them,
                  the binding mode, and the chemistry a substitution moves
   primers.py     reading-frame search and site-directed mutagenesis design

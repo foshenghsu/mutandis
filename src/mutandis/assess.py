@@ -29,6 +29,7 @@ from mutandis.evidence import AxisConfidence, Tier
 from mutandis.literature import DEFAULT_MODEL, MAX_PAPERS, Literature, assemble
 from mutandis.net import Fetcher, NotFound
 from mutandis.notation import Substitution
+from mutandis.pathogenicity import Pathogenicity, assess_pathogenicity
 from mutandis.primers import (
     Primer,
     TemplateError,
@@ -124,6 +125,11 @@ class Assessment:
     #: disordered region, what that region binds, and what chemistry it runs on.
     disorder: Disorder | None = None
     disorder_note: str = ""
+    #: A calibrated third-party prediction for this exact substitution. The only
+    #: model output in the report, kept in its own field and its own section so
+    #: that it cannot raise the tier of anything that was measured.
+    pathogenicity: Pathogenicity | None = None
+    pathogenicity_note: str = ""
     #: Claims extracted from papers by a language model, each carrying a quote
     #: that was checked against the retrieved text. ``None`` when not asked for.
     literature: Literature | None = None
@@ -146,6 +152,7 @@ def assess(
     use_structure: bool = True,
     use_conservation: bool = True,
     use_disorder: bool = True,
+    use_pathogenicity: bool = True,
     template: str | None = None,
     use_literature: bool = False,
     literature_model: str = DEFAULT_MODEL,
@@ -203,6 +210,21 @@ def assess(
             )
         except Exception as exc:  # the same rule as every other source
             result.disorder_note = f"disorder could not be assessed: {exc}"
+
+    if not use_pathogenicity:
+        result.pathogenicity_note = (
+            "skipped at your request (--no-pathogenicity). No calibrated "
+            "prediction was retrieved"
+        )
+    else:
+        try:
+            result.pathogenicity = assess_pathogenicity(
+                protein.accession, protein.taxon_id, sub, fetcher
+            )
+        except Exception as exc:
+            result.pathogenicity_note = (
+                f"the calibrated prediction could not be retrieved: {exc}"
+            )
 
     result.site_group = protein.site_group_for(sub.pos)
     result.interaction_regions = protein.interaction_regions()
@@ -403,6 +425,14 @@ def _bottom_line(r: Assessment) -> str:
             "the only constraint the tool could find."
         )
 
+    if (path := r.pathogenicity) is not None and path.found:
+        return (
+            f"No position-specific evidence. The only answer available is a "
+            f"calibrated prediction: AlphaMissense scores this {path.score:.3f}, "
+            f"which the published thresholds call {path.label}. That is a model's "
+            "probability, and it is not approved for clinical use."
+        )
+
     return (
         "No position-specific evidence was found. Treat this report as the start of "
         "a literature search, not as an answer."
@@ -601,6 +631,20 @@ def _function_axis(r: Assessment) -> AxisConfidence:
             "curated multiple alignment, and it measures which organisms have been "
             "sequenced as much as it measures constraint. A residue can look "
             "invariant because the cluster is one genus sampled many times"
+        )
+
+    if (path := r.pathogenicity) is not None and path.found and axis.tier is Tier.NONE:
+        # Only where the axis would otherwise be declined. Beside a measured
+        # effect a model's probability adds nothing the section does not say.
+        axis.tier = Tier.PREDICTED
+        axis.add(
+            f"AlphaMissense scores this substitution {path.score:.3f} and the "
+            f"published thresholds call that **{path.label}**"
+        )
+        axis.warn(
+            "that is a calibrated prediction and the only answer on this axis. It "
+            "is not approved for clinical use, and it was fitted to variants whose "
+            "mechanism runs through a fold: see Calibrated prediction"
         )
 
     if r.site_group is not None and len(r.site_group[1]) > 1:

@@ -18,6 +18,12 @@ from mutandis import __version__, codon
 from mutandis.assess import Assessment
 from mutandis.evidence import Tier, describe_tier
 from mutandis.literature import Literature
+from mutandis.pathogenicity import (
+    BENIGN_BELOW,
+    FALSE_NEGATIVE,
+    FALSE_NEGATIVE_ACCESSION,
+    PATHOGENIC_ABOVE,
+)
 from mutandis.sources import citation_for
 from mutandis.uniprot import NARROW_REGION, InteractionRegion
 
@@ -105,6 +111,10 @@ def render(a: Assessment) -> str:
         for line in _literature_section(a):
             w(line)
         w("")
+
+    for line in _pathogenicity_section(a):
+        w(line)
+    w("")
 
     w("## Chemistry of the substitution")
     w("")
@@ -472,8 +482,15 @@ def _not_assessed(a: Assessment) -> list[str]:
         "**Deep mutational scanning.** No DMS-calibrated fitness estimate is "
         "computed. Conservation is reported instead, which is a weaker and "
         "differently biased signal.",
-        "**Pathogenicity.** No clinical interpretation is offered. For human "
-        "variants use ClinVar and a calibrated predictor; ProtVar assembles both.",
+        (
+            "**A clinical interpretation.** AlphaMissense's class is reported above "
+            "and is not one. A clinical call needs ClinVar, the ACMG criteria and a "
+            "person; AlphaMissense itself is not approved for clinical use."
+            if (p := a.pathogenicity) is not None and p.found
+            else "**Pathogenicity.** No clinical interpretation is offered, and no "
+            "calibrated score was available here. For human variants use ClinVar "
+            "and the ACMG criteria."
+        ),
         "**Interface energetics.** The interaction section says whether the residue "
         "is in or near an annotated region, not what changing it costs the partner: "
         "that needs co-complex structures and SKEMPI-calibrated prediction.",
@@ -511,6 +528,64 @@ def _not_assessed(a: Assessment) -> list[str]:
     elif a.disorder is None and a.disorder_note:
         lines.append(f"**Disorder.** {a.disorder_note}.")
     return lines
+
+
+def _pathogenicity_section(a: Assessment) -> list[str]:
+    """The calibrated score, the thresholds behind its class, and where it does not apply."""
+    out = ["## Calibrated prediction", ""]
+    path = a.pathogenicity
+
+    if path is None:
+        out.append(
+            "Not available: "
+            + (a.pathogenicity_note or "no calibrated prediction was retrieved")
+            + "."
+        )
+        return out
+    if not path.found:
+        out.append(f"Not available: {path.skipped}.")
+        return out
+
+    out.append(
+        f"**AlphaMissense scores this substitution {path.score:.3f}, which the "
+        f"published thresholds call {path.label}.** Likely benign below "
+        f"{BENIGN_BELOW}, likely pathogenic above {PATHOGENIC_ABOVE}, ambiguous "
+        "between. The score reads as a probability: 0.8 means roughly eight in ten "
+        "variants scoring that high are pathogenic."
+    )
+    out.append("")
+    if path.disagreement:
+        out.append(f"**The service and the thresholds disagree.** {path.disagreement}.")
+        out.append("")
+    out.append(
+        "Retrieved per position from ProtVar (EMBL-EBI); no model was run here. "
+        "This is the only model output in the report and the one number the tool "
+        "does not compute itself. DeepMind's own terms: AlphaMissense has not been "
+        "validated for, and is not approved for, any clinical use."
+    )
+
+    dis = a.disorder
+    if dis is not None and dis.in_disorder:
+        out.append("")
+        out.append(
+            f"**Read this score weakly here.** The position is in a {dis.basis} "
+            "disordered region. AlphaMissense takes its structural context from "
+            "AlphaFold, which has no dependable fold to give at such a position, "
+            "and it was calibrated against ClinVar, where a mechanism that runs "
+            "through aggregation or through a disordered binding element is "
+            "under-represented. Weigh it against what the region binds and what "
+            "the position does, above, rather than on its own."
+        )
+        if (
+            path.label == "likely benign"
+            and a.protein.accession != FALSE_NEGATIVE_ACCESSION
+        ):
+            out.append("")
+            out.append(
+                "**A benign class in disorder is weak evidence of tolerance.** The "
+                f"documented failure: {FALSE_NEGATIVE}."
+            )
+    return out
 
 
 #: Which axis a literature claim is filed under, in report order.

@@ -83,6 +83,12 @@ def build_parser() -> argparse.ArgumentParser:
         "chemistry, and a low pLDDT is reported as a gap again",
     )
     parser.add_argument(
+        "--no-pathogenicity",
+        action="store_true",
+        help="skip the calibrated prediction (one request to ProtVar for the "
+        "AlphaMissense score). Without it the report carries no model output at all",
+    )
+    parser.add_argument(
         "--no-structure",
         action="store_true",
         help="skip the AlphaFold model (faster, and the only network call of any size)",
@@ -331,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
             use_structure=not args.no_structure,
             use_conservation=not args.no_conservation,
             use_disorder=not args.no_disorder,
+            use_pathogenicity=not args.no_pathogenicity,
             template=template,
             use_literature=args.literature,
             literature_model=args.literature_model,
@@ -351,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
                     "structure": not args.no_structure,
                     "conservation": not args.no_conservation,
                     "disorder": not args.no_disorder,
+                    "pathogenicity": not args.no_pathogenicity,
                     "literature": args.literature,
                 },
                 fetcher=fetcher,

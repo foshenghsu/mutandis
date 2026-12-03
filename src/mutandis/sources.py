@@ -86,6 +86,45 @@ SOURCES: dict[str, Source] = {
         ),
         note="Coordinates are a prediction. pLDDT below 70 means the local geometry is unreliable.",
     ),
+    "protvar": Source(
+        key="protvar",
+        name="ProtVar",
+        licence="CC BY 4.0",
+        url="https://www.ebi.ac.uk/ProtVar/about",
+        restricted=False,
+        redistributable=True,
+        citation=(
+            "Stephenson JD et al. ProtVar: mapping and contextualizing human "
+            "missense variation. Nucleic Acids Res 2024;52:W140-W147. "
+            "doi:10.1093/nar/gkae413"
+        ),
+        verified="2026-12-03",
+        note=(
+            "An EMBL-EBI service that serves other people's predictions. Its score "
+            "endpoint returns AlphaMissense, EVE, ESM1b and popEVE; this tool asks "
+            "for AlphaMissense alone, because the others do not all state terms it "
+            "could pass on to the person running it."
+        ),
+    ),
+    "alphamissense": Source(
+        key="alphamissense",
+        name="AlphaMissense",
+        licence="CC BY 4.0",
+        url="https://github.com/google-deepmind/alphamissense#license-and-disclaimer",
+        restricted=False,
+        redistributable=True,
+        citation=(
+            "Cheng J et al. Accurate proteome-wide missense variant effect "
+            "prediction with AlphaMissense. Science 2023. "
+            "doi:10.1126/science.adg7492"
+        ),
+        verified="2026-12-03",
+        note=(
+            "DeepMind's own terms: the predictions carry varying confidence, and "
+            "AlphaMissense has not been validated for, and is not approved for, any "
+            "clinical use. Reached through ProtVar, not downloaded in bulk."
+        ),
+    ),
     "pdb": Source(
         key="pdb",
         name="RCSB Protein Data Bank",
