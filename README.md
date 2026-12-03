@@ -59,8 +59,10 @@ about protein-protein interactions.
 
 **It refuses to produce numbers it has not earned.** It computes no pathogenicity
 score and no ddG in kcal/mol. Those belong to calibrated predictors, so it
-retrieves AlphaMissense's score for the substitution, names it as the one model
-output in the report, and names the gaps it still does not fill. The "Not assessed" section of every
+retrieves two that publish their own error — AlphaMissense's score and FoldX's
+stability change, both from ProtVar — reports each with that error beside it, and
+names the gaps it still does not fill. It runs no force field and no model of its
+own. The "Not assessed" section of every
 report is the part that stops the output being read as more than it is.
 
 ## Where the language model is, and what it is not allowed to do
@@ -106,7 +108,7 @@ over the report, and no model-written verdict.
 | Question | How |
 |---|---|
 | Does it change function? | UniProt `MUTAGEN` records for this exact substitution, `Natural variant` records, catalytic and ligand-site annotations, and distance to the nearest annotated site |
-| Is the structural effect disrupting or neutral? | Stated rules over pLDDT, burial, secondary structure and published residue volumes — shown, not hidden |
+| Is the structural effect disrupting or neutral? | Stated rules over pLDDT, burial, secondary structure and published residue volumes — shown, not hidden — beside FoldX's precomputed ddG, retrieved from ProtVar and read against the force field's own published error of 0.81 kcal/mol |
 | Does it affect protein-protein interactions? | Curator statements naming a partner. Declined when there are none, rather than guessed |
 | Does it affect post-translational modification? | `MOD_RES` and glycosylation annotations at the position. Stays quiet where the residue's role is already established as something else |
 | What if the position has no fold? | When MobiDB places the residue in a disordered region: what that region binds, whether it folds when it binds, and what the substitution does to the charge and proline content the region runs on. Every binding element names the resource that curated it |
@@ -128,7 +130,12 @@ histidines. The report says:
   this particular replacement.
 - **Structure — tier `predicted`.** Disrupting: removes 65 Å³ from a buried
   position, which tends to leave a cavity. pLDDT 98.8, 26 heavy-atom neighbours
-  within 8 Å, in a β-strand, 2.9 Å from the next zinc-coordinating residue.
+  within 8 Å, in a β-strand, 2.9 Å from the next zinc-coordinating residue. The
+  retrieved ddG is +0.71 kcal/mol, inside FoldX's own error, and the report says
+  plainly that the volume rule and the force field disagree about this residue
+  rather than quietly keeping one of them. Neither is a measurement, and the
+  function axis is where the answer lives: the fold may well survive, and the
+  enzyme does not.
 - **Interactions — declined.** No annotation at this position names a partner, and
   this version does not retrieve co-complex structures.
 - **PTM — declined,** with the reason: the position's role as a binding site is
@@ -139,6 +146,13 @@ histidines. The report says:
 The bottom line it prints is the synthesis: *one of 3 residues contacting Zn(2+)
 (positions 94, 96, 119)*, assembled from three separate annotations that each
 look unremarkable alone.
+
+`P04637 R175H` and `P04637 R273H` are both p53 hotspots and both get a
+different structural answer. R175H retrieves +11.4 kcal/mol, fourteen times
+FoldX's error, and the call is disrupting. R273H retrieves −0.4, inside that
+error, and the call is probably neutral for the fold — which is the textbook
+split between a conformational mutant and a DNA-contact mutant. Before the ddG
+was wired in, neither residue fired a rule and the report said so.
 
 `Q13148 A315T` (TDP-43, ALS) shows why the axes are kept apart. The structural
 call is "probably neutral for the fold" — pLDDT 41, solvent-exposed, five
@@ -199,6 +213,7 @@ mutandis P00918 H94A --no-structure   # skip the AlphaFold download
 mutandis P00918 H94A --no-conservation # skip the homologue alignment (the slow step)
 mutandis P04637 P72R --no-disorder    # skip the MobiDB lookup
 mutandis P04637 R175H --no-pathogenicity # skip the AlphaMissense lookup
+mutandis P04637 R175H --no-stability  # skip the FoldX ddG lookup
 mutandis --sources                    # every data source and its licence
 mutandis P00918 H94A --watch          # and remember what the evidence said
 mutandis --check                      # tell me what changed since
@@ -324,7 +339,15 @@ sequence is detectable rather than quietly stale.
 
 Each one is a thing the tool could appear to do and deliberately does not.
 
-- **No stability prediction.** No ddG. That number belongs to ThermoMPNN or FoldX.
+- **No ddG of its own.** The one reported is FoldX v5.0's, precomputed by
+  EMBL-EBI over the human AlphaFold models and retrieved from ProtVar. No force
+  field runs here, no second opinion is sought from ThermoMPNN, and a measured
+  melting temperature is still worth more than either.
+- **A ddG is only as good as the geometry under it.** Below pLDDT 70, and at any
+  position the disorder sources place in a disordered region, the number is
+  printed and no structural call is made from it. ProtVar cut the regions whose
+  mean pLDDT fell below 50 before running FoldX, so many disordered positions
+  have no number at all — TDP-43 A315T is one.
 - **No clinical interpretation.** AlphaMissense's class is retrieved and printed;
   a clinical call needs ClinVar, the ACMG criteria and a person. AlphaMissense is
   not approved for clinical use, and the report says so every time it prints one.
@@ -411,8 +434,10 @@ src/mutandis/
   uniprot.py     retrieval, feature-parsing rules, functional-site grouping
   structure.py   AlphaFold coordinates, pLDDT, heavy-atom distances
   conservation.py homologue retrieval and per-position constraint
-  pathogenicity.py AlphaMissense via ProtVar: the one model output, kept apart
-                 so it cannot lift the tier of anything measured
+  pathogenicity.py AlphaMissense via ProtVar, kept apart so it cannot lift
+                 the tier of anything measured
+  stability.py   FoldX's ddG via ProtVar, gated on the pLDDT it was computed
+                 from and read against the force field's published error
   disorder.py    MobiDB: disordered regions, the binding elements inside them,
                  the binding mode, and the chemistry a substitution moves
   primers.py     reading-frame search and site-directed mutagenesis design

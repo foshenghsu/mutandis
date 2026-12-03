@@ -37,6 +37,7 @@ from mutandis.primers import (
     design,
     locate_codon,
 )
+from mutandis.stability import FOLDX_SD, Stability, assess_stability
 from mutandis.structure import Model, fetch_alphafold
 from mutandis.uniprot import (
     FUNCTIONAL_TYPES,
@@ -61,6 +62,11 @@ _REGULAR_SS = ("Beta strand", "Helix")
 #: first-shell contact; 8 A reaches the second shell.
 _FIRST_SHELL = 5.0
 _SECOND_SHELL = 8.0
+
+#: The usual threshold below which AlphaFold's local geometry is not usable.
+#: Held here because the retrieved ddG is a function of that geometry and has to
+#: be gated on the same number.
+USABLE_PLDDT = 70.0
 
 
 @dataclass(slots=True)
@@ -88,7 +94,7 @@ class StructuralContext:
     @property
     def model_is_reliable(self) -> bool:
         """pLDDT 70 is the usual threshold below which local geometry is not usable."""
-        return self.plddt >= 70.0
+        return self.plddt >= USABLE_PLDDT
 
 
 @dataclass(slots=True)
@@ -130,6 +136,10 @@ class Assessment:
     #: that it cannot raise the tier of anything that was measured.
     pathogenicity: Pathogenicity | None = None
     pathogenicity_note: str = ""
+    #: The retrieved FoldX ddG, on the same terms: printed always, acted on only
+    #: where the geometry it was computed from is dependable.
+    stability: Stability | None = None
+    stability_note: str = ""
     #: Claims extracted from papers by a language model, each carrying a quote
     #: that was checked against the retrieved text. ``None`` when not asked for.
     literature: Literature | None = None
@@ -153,6 +163,7 @@ def assess(
     use_conservation: bool = True,
     use_disorder: bool = True,
     use_pathogenicity: bool = True,
+    use_stability: bool = True,
     template: str | None = None,
     use_literature: bool = False,
     literature_model: str = DEFAULT_MODEL,
@@ -225,6 +236,22 @@ def assess(
             result.pathogenicity_note = (
                 f"the calibrated prediction could not be retrieved: {exc}"
             )
+
+    if not use_stability:
+        result.stability_note = (
+            "skipped at your request (--no-stability). No ddG was retrieved"
+        )
+    else:
+        try:
+            result.stability = assess_stability(
+                protein.accession,
+                protein.taxon_id,
+                sub,
+                fetcher,
+                model_plddt=result.structure.plddt if result.structure else None,
+            )
+        except Exception as exc:
+            result.stability_note = f"the ddG could not be retrieved: {exc}"
 
     result.site_group = protein.site_group_for(sub.pos)
     result.interaction_regions = protein.interaction_regions()
@@ -849,6 +876,69 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
                 "8 A), where most substitutions are structurally tolerated"
             )
 
+    if (sd := r.stability) is not None and sd.found and sd.ddg is not None:
+        # The number is always shown. Whether it decides anything depends on the
+        # geometry it came from, which is why it is read last: pLDDT from this
+        # run's model where there is one, ProtVar's own otherwise.
+        plddt = st.plddt if st is not None else sd.plddt
+        no_geometry = plddt is not None and plddt < USABLE_PLDDT
+        no_fold = (dis := r.disorder) is not None and dis.in_disorder
+        number = (
+            f"FoldX puts the stability change at {sd.ddg:+.1f} kcal/mol "
+            f"(retrieved from ProtVar, not computed here)"
+        )
+        if axis.tier.rank > Tier.PREDICTED.rank:
+            axis.tier = Tier.PREDICTED
+
+        if no_fold or no_geometry:
+            why = (
+                "the position is in a disordered region, so there is no single "
+                "fold whose free energy this could be"
+                if no_fold
+                else f"pLDDT at the position is {plddt:.0f}, and a ddG is a "
+                "function of geometry that this model does not pin down"
+            )
+            axis.warn(f"{number}, and no call is made from it: {why}")
+        elif sd.inside_error:
+            inside = (
+                f"{number}, which is inside FoldX's own standard deviation of "
+                f"{FOLDX_SD} kcal/mol, so it is not distinguishable from no change"
+            )
+            if disrupting:
+                # A rule and the force field contradict each other. Dropping the
+                # weaker-looking one would hide the most useful thing here.
+                axis.warn(
+                    f"{inside}. The rules above and the force field disagree: the "
+                    "rules call this disrupting and the ddG does not separate it "
+                    "from no change. Neither is a measurement"
+                )
+            else:
+                neutralish.append(inside)
+        elif sd.direction == "destabilising":
+            disrupting.append(
+                f"{number}, {sd.multiples:.0f} times FoldX's own standard "
+                f"deviation of {FOLDX_SD} kcal/mol"
+            )
+            if neutralish:
+                axis.warn(
+                    "the rules above and the force field disagree: "
+                    + neutralish[0]
+                    + ", while the ddG puts it well outside FoldX's own error"
+                )
+        else:
+            neutralish.append(
+                f"{number}, {sd.multiples:.0f} times FoldX's own standard "
+                f"deviation of {FOLDX_SD} kcal/mol, so the fold is predicted to "
+                "be more stable rather than less"
+            )
+            axis.warn(
+                "a substitution predicted to stabilise the fold is not thereby "
+                "tolerated: rigidity costs function in enzymes and in anything "
+                "that has to change shape to work"
+            )
+        if sd.model_drift:
+            axis.warn(sd.model_drift)
+
     for reason in disrupting:
         axis.add(reason)
     if not disrupting:
@@ -874,10 +964,16 @@ def _structure_axis(r: Assessment) -> AxisConfidence:
                 "no rule in this version applies to the substitution, but the "
                 "position measures: " + "; ".join(measured)
             )
+        has_ddg = (sd := r.stability) is not None and sd.found
         axis.warn(
-            "this is a rule-based call over published constants and model geometry, "
-            "not a stability prediction. A ddG in kcal/mol needs ThermoMPNN or "
-            "FoldX, which this version does not run"
+            "the rules above run over published constants and model geometry. The "
+            "ddG beside them is FoldX's, retrieved from ProtVar and reported with "
+            "the force field's own error, and this tool runs no force field of its "
+            "own"
+            if has_ddg
+            else "this is a rule-based call over published constants and model "
+            "geometry, not a stability prediction. A ddG in kcal/mol is FoldX's or "
+            "ThermoMPNN's, and none was available here"
         )
 
     return axis

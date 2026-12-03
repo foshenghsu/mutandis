@@ -735,6 +735,7 @@ def _rebuild(
         use_conservation=base.flags.get("conservation", True),
         use_disorder=base.flags.get("disorder", True),
         use_pathogenicity=base.flags.get("pathogenicity", True),
+        use_stability=base.flags.get("stability", True),
         use_literature=False,
     )
     found = notices(fetcher, sorted(set(_pmids(result)) | set(base.pmids)))

@@ -89,6 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
         "AlphaMissense score). Without it the report carries no model output at all",
     )
     parser.add_argument(
+        "--no-stability",
+        action="store_true",
+        help="skip the ddG lookup (one request to ProtVar for FoldX's precomputed "
+        "stability change). Without it the structural call rests on the rules alone",
+    )
+    parser.add_argument(
         "--no-structure",
         action="store_true",
         help="skip the AlphaFold model (faster, and the only network call of any size)",
@@ -338,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
             use_conservation=not args.no_conservation,
             use_disorder=not args.no_disorder,
             use_pathogenicity=not args.no_pathogenicity,
+            use_stability=not args.no_stability,
             template=template,
             use_literature=args.literature,
             literature_model=args.literature_model,
@@ -359,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
                     "conservation": not args.no_conservation,
                     "disorder": not args.no_disorder,
                     "pathogenicity": not args.no_pathogenicity,
+                    "stability": not args.no_stability,
                     "literature": args.literature,
                 },
                 fetcher=fetcher,

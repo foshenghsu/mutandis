@@ -106,6 +106,29 @@ SOURCES: dict[str, Source] = {
             "could pass on to the person running it."
         ),
     ),
+    "foldx": Source(
+        key="foldx",
+        name="FoldX (via ProtVar's precomputation)",
+        licence="CC BY 4.0 for the values, as ProtVar's own data",
+        url="https://www.ebi.ac.uk/ProtVar/about",
+        restricted=False,
+        redistributable=True,
+        citation=(
+            "Guerois R, Nielsen JE, Serrano L. Predicting changes in the stability "
+            "of proteins and protein complexes: a study of more than 1000 "
+            "mutations. J Mol Biol 2002;320:369-387. "
+            "doi:10.1016/S0022-2836(02)00442-4"
+        ),
+        verified="2026-12-03",
+        note=(
+            "FoldX itself is licensed software and this tool does not run it. "
+            "EMBL-EBI ran FoldX v5.0 BuildModel over the human AlphaFold models "
+            "and publishes the results through ProtVar, so what is retrieved here "
+            "is ProtVar's data under ProtVar's terms. The force field's published "
+            "standard deviation, 0.81 kcal/mol over 1030 mutants, is the threshold "
+            "the report applies to it."
+        ),
+    ),
     "alphamissense": Source(
         key="alphamissense",
         name="AlphaMissense",

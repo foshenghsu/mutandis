@@ -22,6 +22,7 @@ The tool is designed to be fully useful with nothing but these. No flag is neede
 | RCSB PDB | CC0 1.0 | Archive data and programmatic APIs alike |
 | AlphaFold DB | CC BY 4.0 | Explicitly "available for academic and commercial use" |
 | ProtVar | CC BY 4.0 | EMBL-EBI. Serves other people's predictions; this tool asks it for AlphaMissense alone. Read 3 December 2026 |
+| FoldX ddG (via ProtVar) | CC BY 4.0 as ProtVar's own data | EMBL-EBI ran FoldX v5.0 over the human AlphaFold models; this tool reads the published values and runs no force field. Read 3 December 2026 |
 | AlphaMissense | CC BY 4.0 | DeepMind's predictions, reached through ProtVar. Not approved for clinical use, by its own terms. Read 3 December 2026 |
 | MobiDB | CC BY 4.0 | Disordered regions and the binding elements inside them. Read 3 December 2026. See the ELM caveat below |
 | DisProt | CC BY 4.0 | Reached through MobiDB. Curated disorder and binding regions |
@@ -76,6 +77,18 @@ others do not all state terms this tool could pass on to the person running it.
 So the request names AlphaMissense (`type=AM`) rather than asking for everything and printing one
 of them. A score whose terms are unknown is never retrieved, and both ProtVar and AlphaMissense are
 cited whenever a number from this route appears in a report.
+
+## Software this tool does not run: FoldX
+
+FoldX is licensed software, free for academic use and sold commercially, and none of that binds this
+tool, because this tool never runs it. Per the ProtVar paper's methods, EMBL-EBI ran FoldX v5.0's
+BuildModel command over every possible substitution at every position of every human AlphaFold
+model and publishes the results. What is retrieved here is therefore ProtVar's data under ProtVar's
+terms, in the same way that a figure computed with licensed software is the author's to publish.
+
+The distinction matters in one direction only. Anyone who wants to compute a ddG for a protein
+ProtVar does not cover needs their own FoldX licence, and this tool will not help them to that: it
+reports the absence instead.
 
 ## Excluded sources, and why
 

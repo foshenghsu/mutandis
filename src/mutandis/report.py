@@ -24,6 +24,7 @@ from mutandis.pathogenicity import (
     FALSE_NEGATIVE_ACCESSION,
     PATHOGENIC_ABOVE,
 )
+from mutandis.stability import FOLDX_SD
 from mutandis.sources import citation_for
 from mutandis.uniprot import NARROW_REGION, InteractionRegion
 
@@ -181,6 +182,8 @@ def render(a: Assessment) -> str:
         w(f"- Model: {st.source_line()}")
         w(f"- pLDDT at position {sub.pos}: **{st.plddt:.1f}** "
           f"({'usable' if st.model_is_reliable else 'below the 70 cut-off'})")
+        for line in _stability_lines(a):
+            w(line)
         if st.burial:
             w(f"- Burial: **{st.burial}** ({st.neighbours} heavy-atom neighbours "
               "within 8 A of the side chain)")
@@ -202,11 +205,21 @@ def render(a: Assessment) -> str:
           "side chain reaching into a site is counted as close. Burial is a "
           "neighbour count, a coarse stand-in for solvent accessibility.")
         w("")
+        for line in _stability_note(a):
+            w(line)
     elif a.structure_note:
         w("## Structural context")
         w("")
         w(f"Not available: {a.structure_note}")
         w("")
+        # The ddG is precomputed on ProtVar's own copy of the model, so it can
+        # survive a failure to fetch one here.
+        for line in _stability_lines(a):
+            w(line)
+        if a.stability is not None and a.stability.found:
+            w("")
+            for line in _stability_note(a):
+                w(line)
 
     for line in _disorder_section(a):
         w(line)
@@ -477,8 +490,16 @@ def _evidence_table(a: Assessment) -> str:
 
 def _not_assessed(a: Assessment) -> list[str]:
     lines = [
-        "**Stability in kcal/mol.** No ddG is reported. That number belongs to "
-        "ThermoMPNN or FoldX, and inventing one would be worse than omitting it.",
+        (
+            "**A ddG this tool computed.** The one reported is FoldX's, retrieved "
+            "from ProtVar's precomputation. No force field runs here, and no "
+            "second opinion is sought: ThermoMPNN and a measured melting "
+            "temperature are both still worth having."
+            if (s := a.stability) is not None and s.found
+            else "**Stability in kcal/mol.** No ddG is reported for this "
+            "substitution. That number is FoldX's or ThermoMPNN's, and inventing "
+            "one would be worse than omitting it."
+        ),
         "**Deep mutational scanning.** No DMS-calibrated fitness estimate is "
         "computed. Conservation is reported instead, which is a weaker and "
         "differently biased signal.",
@@ -530,6 +551,45 @@ def _not_assessed(a: Assessment) -> list[str]:
     return lines
 
 
+def _stability_lines(a: Assessment) -> list[str]:
+    """The retrieved ddG as a bullet, beside the pLDDT that qualifies it."""
+    sd = a.stability
+    if sd is None:
+        return [f"- No FoldX ddG: {a.stability_note}."] if a.stability_note else []
+    if not sd.found:
+        return [f"- No FoldX ddG: {sd.skipped}."] if sd.skipped else []
+    if sd.ddg is None:  # pragma: no cover - found implies a number
+        return []
+
+    reading = (
+        f"inside FoldX's own standard deviation of {FOLDX_SD} kcal/mol, so not "
+        "distinguishable from no change"
+        if sd.inside_error
+        else f"{sd.direction}, {sd.multiples:.0f} times FoldX's own standard "
+        f"deviation of {FOLDX_SD} kcal/mol"
+    )
+    out = [f"- FoldX ddG for this substitution: **{sd.ddg:+.1f} kcal/mol** ({reading})"]
+    if sd.model_drift:
+        out.append(f"- **The models differ.** {sd.model_drift}.")
+    return out
+
+
+def _stability_note(a: Assessment) -> list[str]:
+    """Where the ddG came from, and what its error means. Printed once."""
+    sd = a.stability
+    if sd is None or not sd.found:
+        return []
+    return [
+        "The ddG is FoldX v5.0's, precomputed by ProtVar over the human AlphaFold "
+        "models and retrieved here; this tool runs no force field of its own. "
+        f"FoldX's published standard deviation against measured stability is "
+        f"{FOLDX_SD} kcal/mol across 1030 mutants, which is the only threshold "
+        "applied to it: a smaller number is reported as no change rather than as a "
+        "small one.",
+        "",
+    ]
+
+
 def _pathogenicity_section(a: Assessment) -> list[str]:
     """The calibrated score, the thresholds behind its class, and where it does not apply."""
     out = ["## Calibrated prediction", ""]
@@ -559,9 +619,10 @@ def _pathogenicity_section(a: Assessment) -> list[str]:
         out.append("")
     out.append(
         "Retrieved per position from ProtVar (EMBL-EBI); no model was run here. "
-        "This is the only model output in the report and the one number the tool "
-        "does not compute itself. DeepMind's own terms: AlphaMissense has not been "
-        "validated for, and is not approved for, any clinical use."
+        "It is one of the two predictions this report retrieves rather than "
+        "computes, the other being the FoldX ddG under Structural context. "
+        "DeepMind's own terms: AlphaMissense has not been validated for, and is "
+        "not approved for, any clinical use."
     )
 
     dis = a.disorder
