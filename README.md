@@ -114,7 +114,7 @@ over the report, and no model-written verdict.
 | What if the position has no fold? | When MobiDB places the residue in a disordered region: what that region binds, whether it folds when it binds, and what the substitution does to the charge and proline content the region runs on. Every binding element names the resource that curated it |
 | Is it likely pathogenic? | Retrieves AlphaMissense's score for this exact substitution from ProtVar and applies the published thresholds. The one model output in the report, in a section of its own, and marked weak where the position is disordered. Human missense changes only |
 | How constrained is the position? | Aligns the UniRef50 cluster to this protein and reports what it carries here: fraction identical, Shannon entropy, and whether the family already tolerates the residue you are introducing |
-| What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim carries the sentence it came from, quoted verbatim and checked against the retrieved text. Off by default |
+| What do the papers say? | Searches Europe PMC and has a language model read what comes back. Every claim carries the sentence it came from, quoted verbatim and checked against the retrieved text, plus the article's own licence. bioRxiv and medRxiv preprints are included and marked as unrefereed, at a tier of their own. Off by default |
 | Did any of this change since I read it? | Records what the evidence looked like, then tells you when the sequence is revised, a paper is retracted, the tier moves, or a new record appears at the position. Silent otherwise |
 
 ## A worked example
@@ -373,6 +373,13 @@ Each one is a thing the tool could appear to do and deliberately does not.
   Where only a predictor has an opinion, the report says so.
 - **No interface energetics.** Whether a residue lies in a protein-protein
   interface needs co-complex structures, which this version does not fetch.
+- **A preprint is included and never promoted.** Europe PMC indexes bioRxiv and
+  medRxiv, and those records have no PMID or PMCID; the parser used to require one
+  and threw them away, which lost the most on-point paper for some mutants. They
+  are kept now at a `preprint` tier, which ranks below a refereed paper and above
+  a population observation, they are marked everywhere they appear, they cannot
+  take the bottom line from a refereed paper, and they fall outside the retraction
+  notices `--check` watches.
 - **The literature step guarantees the sentence, not the reading of it.** The quote
   check proves the sentence is really in the paper. It does not prove the model
   understood it, so the quote is printed in full and the paraphrase sits above it,
@@ -421,10 +428,12 @@ Two standing rules hold regardless: restricted data is used for retrieval only
 and never for training, and nothing is vendored into this repository.
 
 `--literature` sends retrieved article text to a language model for inference.
-Per-article licences in the open-access subset differ and some are CC BY-NC, so
-a commercial user has a question to answer that an academic user does not, and
-retention and training terms are your provider's rather than this tool's. See
-[NOTICE.md](NOTICE.md) for every source, its licence and who qualifies.
+Per-article licences in the open-access subset differ, so the report now prints
+each article's own licence beside its claim and says plainly when one of them
+forbids derivatives, which is a question a commercial user has to answer and an
+academic user does not. Retention and training terms are your provider's rather
+than this tool's. See [NOTICE.md](NOTICE.md) for every source, its licence and
+who qualifies.
 
 ## Project layout
 

@@ -45,7 +45,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -150,6 +150,22 @@ class Paper:
     abstract: str
     open_access: bool
     full_text: str = ""
+    #: Europe PMC's own identifier and the index it came from: MED for PubMed,
+    #: PMC for PubMed Central, PPR for a bioRxiv or medRxiv preprint. Kept
+    #: because a preprint has neither a PMID nor a PMCID to cite.
+    ident: str = ""
+    source: str = ""
+    #: The article's own licence as Europe PMC states it, lower-cased: "cc by",
+    #: "cc by-nc-nd", and so on. Empty where the record does not say. Reported
+    #: per paper, because this is the one licence in the tool that varies from
+    #: one retrieved item to the next.
+    license: str = ""
+    doi: str = ""
+
+    @property
+    def preprint(self) -> bool:
+        """True for a bioRxiv or medRxiv record: real, and not refereed."""
+        return self.source.upper() == "PPR"
 
     @property
     def text(self) -> str:
@@ -171,7 +187,9 @@ class Paper:
     def url(self) -> str:
         if self.pmid:
             return f"https://europepmc.org/article/MED/{self.pmid}"
-        return f"https://europepmc.org/article/PMC/{self.pmcid}"
+        if self.pmcid:
+            return f"https://europepmc.org/article/PMC/{self.pmcid}"
+        return f"https://europepmc.org/article/{self.source}/{self.ident}"
 
 
 def search_names(protein: Protein) -> list[str]:
@@ -248,8 +266,16 @@ def _clean(raw: str) -> str:
 def _parse_result(raw: dict[str, Any]) -> Paper | None:
     pmid = str(raw.get("pmid") or "")
     pmcid = str(raw.get("pmcid") or "")
+    source = str(raw.get("source") or "").upper()
+    ident = str(raw.get("id") or "")
     if not pmid and not pmcid:
-        return None
+        # Europe PMC indexes bioRxiv and medRxiv, and those records carry
+        # neither a PMID nor a PMCID. They used to be dropped here, which lost
+        # real work silently; they are kept now and labelled as preprints
+        # everywhere they appear. Anything else without one of the two ids is
+        # still refused, because there would be nothing stable to cite.
+        if source != "PPR" or not ident:
+            return None
     abstract = _clean(str(raw.get("abstractText") or ""))
     if len(abstract) < 200:
         return None  # nothing to read, and no full text will be fetched for it
@@ -265,6 +291,10 @@ def _parse_result(raw: dict[str, Any]) -> Paper | None:
         year=str(raw.get("pubYear") or ""),
         abstract=abstract,
         open_access=str(raw.get("isOpenAccess") or "").upper() == "Y",
+        ident=ident,
+        source=source,
+        license=str(raw.get("license") or "").strip().lower(),
+        doi=str(raw.get("doi") or ""),
     )
 
 
@@ -343,16 +373,8 @@ def search(
     read = []
     for paper in papers:
         text = _full_text(fetcher, paper)
-        read.append(Paper(**{**_as_dict(paper), "full_text": text}))
+        read.append(replace(paper, full_text=text))
     return read, runs
-
-
-def _as_dict(paper: Paper) -> dict[str, Any]:
-    return {
-        "pmid": paper.pmid, "pmcid": paper.pmcid, "title": paper.title,
-        "journal": paper.journal, "year": paper.year, "abstract": paper.abstract,
-        "open_access": paper.open_access, "full_text": paper.full_text,
-    }
 
 
 def _quote(value: str) -> str:
@@ -378,6 +400,22 @@ class Claim:
     depth: str
     title: str = ""
     url: str = ""
+    #: Carried from the paper, so that every place a claim is printed can say
+    #: that nobody has refereed it.
+    preprint: bool = False
+    doi: str = ""
+    license: str = ""
+
+    @property
+    def cite(self) -> str:
+        """How to name the source in one short string, preprints included."""
+        if self.pmid:
+            base = f"PMID:{self.pmid}"
+        elif self.doi:
+            base = f"doi:{self.doi}"
+        else:
+            base = "no stable identifier"
+        return f"{base}, preprint" if self.preprint else base
 
     @property
     def tier(self) -> Tier:
@@ -387,7 +425,9 @@ class Claim:
         but it is not evidence about what D87A does. Letting it set a tier would be
         the single easiest way to make this tool confidently wrong.
         """
-        return Tier.REPORTED if self.scope == "this_substitution" else Tier.NONE
+        if self.scope != "this_substitution":
+            return Tier.NONE
+        return Tier.PREPRINT if self.preprint else Tier.REPORTED
 
     @property
     def scope_phrase(self) -> str:
@@ -419,11 +459,30 @@ class Literature:
         return [c for c in self.claims if c.axis == axis]
 
     def on_substitution(self) -> list[Claim]:
-        return [c for c in self.claims if c.scope == "this_substitution"]
+        """Claims about the exact substitution, refereed ones first.
+
+        The order matters because the first of these becomes the report's
+        headline. A preprint can hold the only published account of a mutant and
+        is worth showing; it should not displace a refereed one.
+        """
+        found = [c for c in self.claims if c.scope == "this_substitution"]
+        return sorted(found, key=lambda c: c.preprint)
+
+    @property
+    def preprint_claims(self) -> list[Claim]:
+        return [c for c in self.claims if c.preprint]
+
+    @property
+    def restrictive_licences(self) -> list[str]:
+        """Licences among the claims that forbid derivatives, worst case first."""
+        seen = {c.license for c in self.claims if "nd" in c.license.split("-")}
+        return sorted(seen)
 
     @property
     def tier(self) -> Tier:
-        return Tier.REPORTED if self.on_substitution() else Tier.NONE
+        """The best tier any claim here earns, which a preprint alone cannot top."""
+        found = self.on_substitution()
+        return min((c.tier for c in found), key=lambda t: t.rank) if found else Tier.NONE
 
 
 def normalise(text: str) -> str:
@@ -553,7 +612,8 @@ def _accept(
             continue
         claims.append(
             Claim(pmid=paper.pmid, axis=axis, scope=scope, finding=finding,
-                  quote=quote, depth=paper.depth, title=paper.title, url=paper.url)
+                  quote=quote, depth=paper.depth, title=paper.title, url=paper.url,
+                  preprint=paper.preprint, doi=paper.doi, license=paper.license)
         )
     return claims, notes
 

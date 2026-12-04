@@ -40,6 +40,7 @@ _AXIS_TITLES = {
 _TIER_BADGE = {
     Tier.DIRECT: "measured for this substitution",
     Tier.REPORTED: "reported in a paper, machine-extracted",
+    Tier.PREPRINT: "reported in a preprint, machine-extracted",
     Tier.OBSERVED: "observed in a population",
     Tier.EXPERIMENTAL: "experimental, this protein",
     Tier.STRUCTURAL: "from structure",
@@ -721,6 +722,26 @@ def _literature_section(a: Assessment) -> list[str]:
         "paraphrase; the block quote is the paper."
     )
     out.append("")
+    if preprints := lit.preprint_claims:
+        out.append(
+            f"**{_plural(len(preprints), 'claim')} below {_was(len(preprints))} "
+            "taken from a preprint**, which Europe PMC indexes alongside published "
+            "articles. A preprint is real work that nobody has refereed, so it is "
+            "shown, marked, and never allowed to displace a refereed paper in the "
+            "bottom line. It is also outside the retraction notices this tool "
+            "watches, which cover published articles."
+        )
+        out.append("")
+    if nd := lit.restrictive_licences:
+        out.append(
+            f"**One or more papers here carry a no-derivatives licence "
+            f"({', '.join(nd)}).** The quotes are quotations and the paraphrase "
+            "beside them is the model's. Whether a paraphrase of a no-derivatives "
+            "article is a derivative is not settled, and this tool does not decide "
+            "it: the licence is printed so a commercial reader can make their own "
+            "call. See NOTICE.md."
+        )
+        out.append("")
 
     for axis, title in _LIT_SECTIONS:
         claims = lit.for_axis(axis)
@@ -729,9 +750,14 @@ def _literature_section(a: Assessment) -> list[str]:
         out.append(f"### {title}")
         out.append("")
         for claim in sorted(claims, key=lambda c: c.scope != "this_substitution"):
+            marks = [f"read as {claim.depth}"]
+            if claim.license:
+                marks.append(f"licence {claim.license}")
             out.append(
-                f"- **{claim.scope_phrase}.** {claim.finding} "
-                f"([PMID:{claim.pmid}]({claim.url}), read as {claim.depth})"
+                f"- **{claim.scope_phrase}.**"
+                + (" **Preprint, not peer-reviewed.**" if claim.preprint else "")
+                + f" {claim.finding} "
+                + f"([{claim.cite}]({claim.url}), {', '.join(marks)})"
             )
             out.append("")
             out.append(f"  > {claim.quote}")

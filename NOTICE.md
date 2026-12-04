@@ -33,7 +33,7 @@ The tool is designed to be fully useful with nothing but these. No flag is neede
 | ThermoMPNN | MIT | ddG prediction, local inference |
 | ClinVar | US Government, no fee; attribution requested | Human germline assertions |
 | gnomAD | CC0 (primary data) | **Not** its SpliceAI annotations — see below |
-| Europe PMC | Per-article; see restrictions below | Literature retrieval |
+| Europe PMC | Per-article; see restrictions below | Literature retrieval, preprints included. Each article's own licence is printed beside its claim |
 | CoCoPUTs (FDA HIVE) | Not stated on the resource | Likely US public domain; unverified. Codon usage tables |
 
 ## Restricted sources: opt-in, off by default
@@ -119,8 +119,14 @@ These are not integrated and will not be. Research use does not clear either of 
 4. **Text retrieved from Europe PMC is sent to a language model for inference when,
    and only when, you pass `--literature`.** The step is off by default and needs your
    own API key. Three things follow from that, and they are yours to weigh:
-   per-article licences in the open-access subset differ, and some are CC BY-NC, so a
-   commercial user has a question to answer that an academic user does not;
+   per-article licences in the open-access subset differ, and some are CC BY-NC or
+   CC BY-NC-ND, so a commercial user has a question to answer that an academic user
+   does not. The report prints each article's licence as Europe PMC states it, and
+   names the no-derivatives case explicitly: the quotes it prints are quotations,
+   the one-line reading beside them is the model's paraphrase, and whether a
+   paraphrase of a no-derivatives article is a derivative is not settled. This tool
+   surfaces the licence rather than deciding the question, in the same way it leaves
+   PROSITE's ND label unresolved above. Separately,
    abstracts of closed-access papers are retrieved through the Europe PMC API, as its
    terms require, and the text of one is sent to your model provider; and retention
    and training terms are the provider's, not this tool's, so read them before

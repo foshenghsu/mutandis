@@ -313,3 +313,170 @@ def test_every_axis_in_the_vocabulary_has_a_report_section(axis: str) -> None:
     from mutandis.report import _LIT_SECTIONS
 
     assert axis in {key for key, _ in _LIT_SECTIONS}
+
+
+# --- preprints, which used to be retrieved and silently dropped ------------
+#
+# Europe PMC indexes bioRxiv and medRxiv, and those records carry neither a PMID
+# nor a PMCID. The parser required one and so threw them away: on a live query
+# for TDP-43 A315T, five of fifty records went that way, four of them preprints.
+# They are kept now, and the whole point is that they are kept *labelled*, so
+# these tests follow the label from the parser to the headline.
+
+def _ppr(**kwargs: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "source": "PPR",
+        "id": "PPR1313162",
+        "title": "A Human Neuronal Cell Model of Endogenous TDP-43 A315T",
+        "abstractText": "x" * 300,
+        "pubYear": "2026",
+        "doi": "10.1101/2026.01.01.000000",
+        "license": "cc by",
+    }
+    base.update(kwargs)
+    return base
+
+
+def test_a_preprint_record_is_kept_and_marked() -> None:
+    paper = literature._parse_result(_ppr())
+    assert paper is not None
+    assert paper.preprint
+    assert paper.ident == "PPR1313162"
+    assert paper.doi == "10.1101/2026.01.01.000000"
+    assert paper.url == "https://europepmc.org/article/PPR/PPR1313162"
+
+
+def test_a_record_with_no_usable_identifier_is_still_refused() -> None:
+    # The old rule stays for everything that is not a preprint: an agricultural
+    # or patent record with no PMID and no PMCID has nothing stable to cite.
+    assert literature._parse_result(_ppr(source="AGR")) is None
+    assert literature._parse_result(_ppr(id="")) is None
+
+
+def test_the_article_licence_is_read_rather_than_assumed() -> None:
+    nd = literature._parse_result(_ppr(license="CC BY-NC-ND"))
+    assert nd is not None
+    assert nd.license == "cc by-nc-nd"
+
+    quiet = literature._parse_result(_ppr(license=None))
+    assert quiet is not None
+    assert quiet.license == ""
+
+
+def test_a_published_record_keeps_its_old_shape() -> None:
+    paper = literature._parse_result(
+        {"pmid": "12345678", "source": "MED", "id": "12345678",
+         "abstractText": "x" * 300, "license": "cc by"}
+    )
+    assert paper is not None
+    assert not paper.preprint
+    assert paper.url == "https://europepmc.org/article/MED/12345678"
+
+
+def test_how_a_claim_names_its_source() -> None:
+    assert _claim().cite == "PMID:1"
+    bare = Claim(pmid="", axis="function", scope="this_substitution",
+                 finding="f", quote="q" * 40, depth="abstract",
+                 preprint=True, doi="10.1101/x")
+    assert bare.cite == "doi:10.1101/x, preprint"
+    nothing = Claim(pmid="", axis="function", scope="this_substitution",
+                    finding="f", quote="q" * 40, depth="abstract", preprint=True)
+    assert nothing.cite == "no stable identifier, preprint"
+
+
+def test_a_preprint_claim_earns_its_own_tier_not_the_refereed_one() -> None:
+    refereed = _claim()
+    assert refereed.tier is Tier.REPORTED
+
+    unrefereed = Claim(pmid="", axis="function", scope="this_substitution",
+                       finding="f", quote="q" * 40, depth="abstract",
+                       preprint=True, doi="10.1101/x")
+    assert unrefereed.tier is Tier.PREPRINT
+    # Below a refereed paper, above a population observation.
+    assert Tier.REPORTED.rank < Tier.PREPRINT.rank < Tier.OBSERVED.rank
+
+    # And it is still nothing at all when it is not about this substitution.
+    off = Claim(pmid="", axis="function", scope="this_residue", finding="f",
+                quote="q" * 40, depth="abstract", preprint=True)
+    assert off.tier is Tier.NONE
+
+
+def test_a_preprint_claim_raises_an_empty_axis_only_to_preprint() -> None:
+    unrefereed = Claim(pmid="", axis="function", scope="this_substitution",
+                       finding="something was measured", quote="q" * 40,
+                       depth="abstract", preprint=True, doi="10.1101/x")
+    a = _assessment(Tier.NONE, [unrefereed])
+    _merge_literature(a)
+    axis = a.axes["function"]
+    assert axis.tier is Tier.PREPRINT
+    assert any("nobody has refereed" in r for r in axis.reasons)
+
+
+def test_a_refereed_claim_is_offered_to_the_headline_first() -> None:
+    unrefereed = Claim(pmid="", axis="function", scope="this_substitution",
+                       finding="the preprint finding", quote="q" * 40,
+                       depth="abstract", preprint=True, doi="10.1101/x")
+    lit = Literature(model="m", claims=[unrefereed, _claim()], considered=2)
+    assert lit.on_substitution()[0].pmid == "1"
+    assert lit.tier is Tier.REPORTED
+
+    alone = Literature(model="m", claims=[unrefereed], considered=1)
+    assert alone.tier is Tier.PREPRINT
+
+
+def test_the_headline_says_when_the_only_account_is_a_preprint() -> None:
+    from mutandis.assess import _bottom_line
+
+    unrefereed = Claim(pmid="", axis="function", scope="this_substitution",
+                       finding="the mutant lost activity", quote="q" * 40,
+                       depth="abstract", preprint=True, doi="10.1101/x")
+    a = _assessment(Tier.NONE, [unrefereed])
+    line = _bottom_line(a)
+    assert "Reported in a preprint" in line
+    assert "Nobody has refereed that paper" in line
+    assert "doi:10.1101/x, preprint" in line
+
+
+def test_the_report_marks_preprints_counts_them_and_names_a_nd_licence() -> None:
+    from mutandis.report import render
+
+    unrefereed = Claim(pmid="", axis="function", scope="this_substitution",
+                       finding="the mutant lost activity", quote="q" * 40,
+                       depth="abstract", preprint=True, doi="10.1101/x",
+                       license="cc by-nc-nd", url="http://x")
+    a = _assessment(Tier.NONE, [unrefereed])
+    _merge_literature(a)
+    text = render(a)
+    assert "**Preprint, not peer-reviewed.**" in text
+    assert "1 claim below was taken from a preprint" in text
+    assert "outside the retraction notices this tool watches" in text
+    assert "no-derivatives licence (cc by-nc-nd)" in text
+    assert "licence cc by-nc-nd" in text
+
+
+def test_a_plain_report_says_none_of_that() -> None:
+    from mutandis.report import render
+
+    a = _assessment(Tier.NONE, [_claim()])
+    _merge_literature(a)
+    text = render(a)
+    assert "Preprint" not in text
+    assert "no-derivatives" not in text
+
+
+def test_a_paper_keeps_its_identity_through_the_full_text_step() -> None:
+    # This step rebuilt each paper from a hand-written list of fields, which fell
+    # behind the dataclass and dropped the source, the identifier and the licence
+    # on every paper that passed through it.
+    from dataclasses import fields, replace
+
+    paper = _paper(
+        pmid="", pmcid="PMC1", ident="PPR1", source="PPR",
+        license="cc by-nc-nd", doi="10.1101/x",
+    )
+    carried = replace(paper, full_text="y" * 100)
+    for f in fields(Paper):
+        if f.name == "full_text":
+            continue
+        assert getattr(carried, f.name) == getattr(paper, f.name), f.name
+    assert carried.preprint and carried.license == "cc by-nc-nd"

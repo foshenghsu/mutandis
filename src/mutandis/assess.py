@@ -349,9 +349,16 @@ def _bottom_line(r: Assessment) -> str:
 
     if (lit := r.literature) is not None and (reported := lit.on_substitution()):
         claim = reported[0]
+        if claim.preprint:
+            return (
+                f"Reported in a preprint. It says: {claim.finding.rstrip('.')} "
+                f"({claim.cite}). Nobody has refereed that paper, and a language "
+                "model found the sentence in it, so read the quote under "
+                "\"Reported in the literature\" before relying on it."
+            )
         return (
             f"Reported, not curated. A paper says: {claim.finding.rstrip('.')} "
-            f"(PMID:{claim.pmid}). A language model found that sentence, so read the "
+            f"({claim.cite}). A language model found that sentence, so read the "
             "quote under \"Reported in the literature\" before relying on it."
         )
 
@@ -1226,11 +1233,15 @@ def _merge_literature(r: Assessment) -> None:
             continue
         axis = r.axes[name]
         axis.add(
-            f"Extracted from a paper, not from a curator: {claim.finding.rstrip('.')} "
-            f"(PMID:{claim.pmid}, {claim.scope_phrase})"
+            (
+                "Extracted from a preprint nobody has refereed: "
+                if claim.preprint
+                else "Extracted from a paper, not from a curator: "
+            )
+            + f"{claim.finding.rstrip('.')} ({claim.cite}, {claim.scope_phrase})"
         )
-        if claim.tier is Tier.REPORTED and claim.tier.rank < axis.tier.rank:
-            axis.tier = Tier.REPORTED
+        if claim.tier in (Tier.REPORTED, Tier.PREPRINT) and claim.tier.rank < axis.tier.rank:
+            axis.tier = claim.tier
             axis.warn(
                 "this axis rests on a sentence a language model picked out of a "
                 "paper. The sentence is quoted in full and was checked against the "

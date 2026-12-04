@@ -26,6 +26,7 @@ class Tier(str, Enum):
 
     DIRECT = "direct"          # measured for this exact substitution, by a curator
     REPORTED = "reported"      # measured for this exact substitution, per a paper read by a model
+    PREPRINT = "preprint"      # the same, from a paper nobody has refereed
     OBSERVED = "observed"      # seen in a population as this exact substitution
     EXPERIMENTAL = "experimental"  # measured for this protein, not this substitution
     STRUCTURAL = "structural"  # from an experimental structure
@@ -36,7 +37,7 @@ class Tier(str, Enum):
     @property
     def rank(self) -> int:
         order = [
-            Tier.DIRECT, Tier.REPORTED, Tier.OBSERVED, Tier.EXPERIMENTAL,
+            Tier.DIRECT, Tier.REPORTED, Tier.PREPRINT, Tier.OBSERVED, Tier.EXPERIMENTAL,
             Tier.STRUCTURAL, Tier.INFERRED, Tier.PREDICTED, Tier.NONE,
         ]
         return order.index(self)
@@ -75,6 +76,13 @@ _TIER_NOTES: dict[Tier, str] = {
         "a paper says this exact substitution was made and measured. The sentence "
         "is quoted verbatim and the PMID is given, but a language model picked it "
         "out, not a curator. Read the quoted sentence before you rely on it"
+    ),
+    Tier.PREPRINT: (
+        "a preprint says this exact substitution was made and measured. The "
+        "sentence is quoted verbatim and the preprint is identified, but nobody "
+        "has refereed it and a language model picked the sentence out. Ranked "
+        "below a refereed paper for that reason and above nothing at all, because "
+        "for some mutants it is the only published account there is"
     ),
     Tier.OBSERVED: (
         "this exact substitution is recorded in a population, often with a "
